@@ -1,7 +1,8 @@
 # ADR-0012: Delivering a `practice_check` result to the live mentor
 
-**Status:** Proposed (M0 ruled 2026-10-04; T2–T4 implemented on `feat/module-mentor-delivery`;
-Accepted when T-review passes and the lane merges) · **Date:** 2026-10-04 · **Amended:**
+**Status:** Accepted, 2026-11-09 (M0 ruled 2026-10-04; T2–T4 implemented on `feat/module-mentor-delivery`;
+T-review passed and the lane merged in `dc45268d`, which was this record's acceptance condition) ·
+**Date:** 2026-10-04 · **Amended:**
 2026-10-04 (council M0 rulings; T-review findings 1–4 the same evening) · **Deciders:** council M0 (four seats) and Andy Taylor (owner) ·
 **Change:** `openspec/changes/module-contract-v1` (proposal §5.7, design §7 M0 / §8 T1, spec delta
 `specs/session-transports/spec.md`, decision of record
@@ -164,7 +165,8 @@ are where each ruling lives.
    observability — pty.py:351-361 swallowed the errors; (2) no awaitable ACP prompt handle;
    (3) "existing session auth" → per-session capability token; (4) the wave-0 PTY red proved
    framing, not the lock; (5) the short write is a partial count under `O_NONBLOCK`, not
-   `TTYHOG`. Status stays **Proposed** until T4 lands and T-review passes.
+   `TTYHOG`. Status stayed **Proposed** until T4 landed and T-review passed (both done; see
+   the Status line).
 
 **What T2–T4 built against these rulings (one line each):**
 
