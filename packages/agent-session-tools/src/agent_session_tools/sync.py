@@ -357,25 +357,36 @@ def _resolve_remote(remote: str, tier: str = "hot") -> tuple[str, str]:
         else:
             path = ep["path"]
         _ensure_mux_dir()
-        # Try primary IP, fall back to secondary
+        # Try primary IP, fall back to secondary. "Reachable" means the probe
+        # exited 0: a host that is down fails fast with ssh exit 255 (inside
+        # ConnectTimeout) rather than hanging, so a timeout alone cannot be the
+        # test -- it never fired, and the fallback never ran.
         for ip_key in ("primary_ip", "secondary_ip"):
             ip = ep.get("ip_address", {}).get(ip_key)
             if not ip:
                 continue
             host = f"{username}@{ip}"
             try:
-                subprocess.run(
+                probe = subprocess.run(
                     ["ssh", "-o", "ConnectTimeout=3", *_SSH_MUX_OPTS, host, "true"],
                     capture_output=True,
                     timeout=5,
                 )
-                console.print(
-                    f"[dim]Resolved endpoint '{remote}' ({tier}) → {host}:{path}[/dim]"
-                )
-                return host, path
             except (subprocess.TimeoutExpired, OSError):
                 console.print(f"[dim]{ip_key} ({ip}) unreachable, trying next...[/dim]")
                 continue
+            if probe.returncode != 0:
+                reason = probe.stderr.decode(errors="replace").strip().splitlines()
+                detail = f": {reason[-1]}" if reason else ""
+                console.print(
+                    f"[dim]{ip_key} ({ip}) unreachable (ssh exit {probe.returncode}"
+                    f"{detail}), trying next...[/dim]"
+                )
+                continue
+            console.print(
+                f"[dim]Resolved endpoint '{remote}' ({tier}) → {host}:{path}[/dim]"
+            )
+            return host, path
         raise typer.BadParameter(f"Endpoint '{remote}': all IPs unreachable")
 
     # Fall back to user@host[:path]

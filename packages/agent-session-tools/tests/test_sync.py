@@ -67,6 +67,103 @@ class TestResolveRemote:
             _resolve_remote("user@host", tier="full")
 
 
+class TestResolveEndpointFallback:
+    """A configured ``hosts:`` entry resolves by name, primary IP first.
+
+    ``ssh -o ConnectTimeout=3 ... true`` is the reachability probe. A host that
+    is down does not hang: ssh gives up inside its ConnectTimeout and exits 255,
+    so only the exit code says whether the IP answered. The probe used to look
+    only for a hung process, which made every failed primary "reachable" and
+    left the secondary IP unused.
+    """
+
+    ENDPOINT = {
+        "xps9510": {
+            "username": "ataylor",
+            "path": DEFAULT_REMOTE_DB,
+            "full_path": "",
+            "ip_address": {
+                "primary_ip": "192.0.2.15",
+                "secondary_ip": "192.0.2.25",
+            },
+        }
+    }
+
+    @pytest.fixture(autouse=True)
+    def _endpoint(self, monkeypatch):
+        import agent_session_tools.sync as sync_mod
+
+        monkeypatch.setattr(sync_mod, "get_endpoints", lambda _cfg: self.ENDPOINT)
+        monkeypatch.setattr(sync_mod, "_ensure_mux_dir", lambda: None)
+
+    @staticmethod
+    def _probe(outcomes: dict[str, int | BaseException]):
+        """Fake ``subprocess.run``: outcome per probed ``user@ip`` target."""
+        calls: list[str] = []
+
+        def run(cmd, **_kwargs):
+            target = cmd[-2]
+            calls.append(target)
+            outcome = outcomes[target]
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return subprocess.CompletedProcess(
+                cmd,
+                outcome,
+                stdout=b"",
+                stderr=b"ssh: connect to host port 22: Operation timed out\n",
+            )
+
+        return run, calls
+
+    def test_resolves_the_name_to_the_primary_ip_and_the_default_db(self, monkeypatch):
+        run, calls = self._probe({"ataylor@192.0.2.15": 0})
+        monkeypatch.setattr(subprocess, "run", run)
+        host, path = _resolve_remote("xps9510")
+        assert (host, path) == ("ataylor@192.0.2.15", "~/.config/studyloop/sessions.db")
+        assert calls == ["ataylor@192.0.2.15"]
+
+    def test_a_primary_that_fails_fast_falls_back_to_the_secondary(self, monkeypatch):
+        run, calls = self._probe({"ataylor@192.0.2.15": 255, "ataylor@192.0.2.25": 0})
+        monkeypatch.setattr(subprocess, "run", run)
+        host, _ = _resolve_remote("xps9510")
+        assert host == "ataylor@192.0.2.25"
+        assert calls == ["ataylor@192.0.2.15", "ataylor@192.0.2.25"]
+
+    def test_a_primary_that_hangs_falls_back_to_the_secondary(self, monkeypatch):
+        run, _ = self._probe(
+            {
+                "ataylor@192.0.2.15": subprocess.TimeoutExpired(cmd="ssh", timeout=5),
+                "ataylor@192.0.2.25": 0,
+            }
+        )
+        monkeypatch.setattr(subprocess, "run", run)
+        host, _ = _resolve_remote("xps9510")
+        assert host == "ataylor@192.0.2.25"
+
+    def test_every_ip_failing_is_an_error_not_a_guess(self, monkeypatch):
+        run, _ = self._probe({"ataylor@192.0.2.15": 255, "ataylor@192.0.2.25": 255})
+        monkeypatch.setattr(subprocess, "run", run)
+        with pytest.raises(typer.BadParameter, match="all IPs unreachable"):
+            _resolve_remote("xps9510")
+
+    def test_an_endpoint_without_a_secondary_ip_probes_once(self, monkeypatch):
+        endpoint = {
+            "solo": {
+                **self.ENDPOINT["xps9510"],
+                "ip_address": {"primary_ip": "192.0.2.15", "secondary_ip": ""},
+            }
+        }
+        import agent_session_tools.sync as sync_mod
+
+        monkeypatch.setattr(sync_mod, "get_endpoints", lambda _cfg: endpoint)
+        run, calls = self._probe({"ataylor@192.0.2.15": 255})
+        monkeypatch.setattr(subprocess, "run", run)
+        with pytest.raises(typer.BadParameter, match="all IPs unreachable"):
+            _resolve_remote("solo")
+        assert calls == ["ataylor@192.0.2.15"]
+
+
 class TestTimestampKey:
     def test_normalizes_iso_zulu_and_sqlite_format(self):
         assert _timestamp_key("2024-01-01T12:00:00Z") == _timestamp_key(

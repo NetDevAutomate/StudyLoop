@@ -18,6 +18,9 @@ experience may change before `1.0.0`.
   harness, so the six-harness contract is unchanged: it has no adapter, installer link or study
   extraction, and the parity guard now pins the export-only set alongside the harness set.
   `session_search`/`session_list` and `studyloop doctor` admit the new label.
+- `session-sync push <endpoint>` now falls back to the endpoint's `secondary` IP when the
+  `primary` one refuses or times out. The reachability probe only looked for a hung `ssh`, so a
+  primary that failed fast was reported as reachable and the fallback never ran.
 - `session-maint fix-perms --remote` runs the `ssh <endpoint> chmod 600 <remote db>` it previously
   only printed, once per configured sync endpoint (BatchMode, 10 s connect / 30 s total), one
   result row per endpoint with a classified reason (unreachable / permission / timeout / missing);
