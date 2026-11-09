@@ -666,6 +666,7 @@ The `--sources` values below are the complete set the CLI accepts — anything e
 | `codex` | OpenAI Codex CLI |
 | `grok` | Grok Build |
 | `kiro` | Kiro CLI |
+| `kirocrew` | KiroCrew transcripts (export-only: not a mentor harness) |
 | `opencode` | OpenCode |
 | `pi` | pi coding agent |
 
@@ -707,6 +708,7 @@ session-export --sources opencode --sources pi
 session-export --claude-only
 session-export --codex-only
 session-export --kiro-only
+session-export --kirocrew-only
 session-export --opencode-only
 session-export --pi-only
 session-export --grok-only

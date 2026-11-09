@@ -7,21 +7,24 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from studyloop.doctor.models import CheckResult, split_fix_hint
-from studyloop.harnesses import SESSION_SOURCE_BY_HARNESS
+from studyloop.harnesses import EXPORT_ONLY_SOURCES, SESSION_SOURCE_BY_HARNESS
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-# Source labels the read paths still surface: one per release harness, plus the
+# Source labels the read paths still surface: one per release harness, the
+# export-only sources (KiroCrew: an exporter with no harness), plus the
 # first-party label `tutor-checkpoint` writes directly (it is a first-party
 # *source*, not a harness, so it is absent from SESSION_SOURCE_BY_HARNESS but
 # must never be reported as retired).
 #
 # `agent_session_tools.sources.SUPPORTED_SOURCES` is the same set, derived from
-# the exporters' own `source_name` values; a parity test binds the two so they
-# cannot drift. Derived here from `SESSION_SOURCE_BY_HARNESS` so this check does
-# not depend on that module existing yet.
-_SUPPORTED_SOURCES = frozenset(SESSION_SOURCE_BY_HARNESS.values()) | {"study_mentor"}
+# the exporters' own `source_name` values; `test_adapter_parity.py` binds the
+# two so they cannot drift. Derived here from the harness contract so this
+# check does not import the exporter registry.
+_SUPPORTED_SOURCES = (
+    frozenset(SESSION_SOURCE_BY_HARNESS.values()) | EXPORT_ONLY_SOURCES | {"study_mentor"}
+)
 
 
 def _get_review_db_path() -> Path:

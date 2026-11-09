@@ -353,7 +353,8 @@ def _create_server() -> FastMCP:
                 operator or ``fts:`` prefix).
             limit: Maximum rows to return (default 10)
             source: Filter by tool source (claude_code, codex, grok, kiro_cli,
-                opencode, pi). Legacy sources are hidden unless named explicitly.
+                kirocrew, opencode, pi). Legacy sources are hidden unless named
+                explicitly.
             project: Filter by project name or full path with configured project aliases
             exclude_message_ids: ``message_id`` values to skip -- pass back the
                 ids of messages already seen to page past them.

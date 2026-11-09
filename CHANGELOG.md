@@ -9,6 +9,15 @@ experience may change before `1.0.0`.
 
 ### Added
 
+- `session-export` imports KiroCrew transcripts as the export-only source `kirocrew`
+  (`--sources kirocrew`, `--kirocrew-only`). It reads `~/.kiro/crew/sessions/*.jsonl` (or
+  `$KIROCREW_HOME/sessions/`), merges compacted turns back from the `archive/` segments, stores
+  the `user` and `assistant` rows with KiroCrew's own durable row ids, keeps the `tool` row count
+  in the session metadata, counts metadata-only cron stubs as `empty`, and skips unchanged
+  transcripts on incremental runs. KiroCrew is an autonomous agent built on kiro-cli, not a mentor
+  harness, so the six-harness contract is unchanged: it has no adapter, installer link or study
+  extraction, and the parity guard now pins the export-only set alongside the harness set.
+  `session_search`/`session_list` and `studyloop doctor` admit the new label.
 - `session-maint fix-perms --remote` runs the `ssh <endpoint> chmod 600 <remote db>` it previously
   only printed, once per configured sync endpoint (BatchMode, 10 s connect / 30 s total), one
   result row per endpoint with a classified reason (unreachable / permission / timeout / missing);

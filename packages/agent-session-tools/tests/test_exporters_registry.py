@@ -66,7 +66,16 @@ class TestExporterProtocolConformance:
 
 class TestRegistryContents:
     def test_exact_release_keys(self) -> None:
-        assert tuple(EXPORTERS) == ("claude", "codex", "grok", "kiro", "opencode", "pi")
+        # Six harnesses plus the export-only ``kirocrew`` source, alphabetical.
+        assert tuple(EXPORTERS) == (
+            "claude",
+            "codex",
+            "grok",
+            "kiro",
+            "kirocrew",
+            "opencode",
+            "pi",
+        )
 
     def test_claude_key_exists(self) -> None:
         assert "claude" in EXPORTERS

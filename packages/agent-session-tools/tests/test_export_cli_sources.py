@@ -31,7 +31,16 @@ class TestReleaseSourceChoices:
         assert "pi" in SOURCE_CHOICES
 
     def test_exact_release_sources(self) -> None:
-        assert SOURCE_CHOICES == ["claude", "codex", "grok", "kiro", "opencode", "pi"]
+        # Six harnesses plus the export-only ``kirocrew`` source.
+        assert SOURCE_CHOICES == [
+            "claude",
+            "codex",
+            "grok",
+            "kiro",
+            "kirocrew",
+            "opencode",
+            "pi",
+        ]
 
     def test_source_choices_sorted(self) -> None:
         assert SOURCE_CHOICES == sorted(SOURCE_CHOICES), (

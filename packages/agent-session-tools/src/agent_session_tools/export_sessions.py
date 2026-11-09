@@ -5,6 +5,7 @@ Supported sources:
 - Claude Code (~/.claude/projects/)
 - Codex (~/.codex/sessions/)
 - Kiro CLI (~/Library/Application Support/kiro-cli/)
+- KiroCrew (~/.kiro/crew/sessions/, or $KIROCREW_HOME/sessions/; export-only, not a harness)
 - OpenCode (~/.local/share/opencode/storage/)
 - pi coding agent (~/.pi/agent/sessions/)
 - grok: Grok Build (~/.grok/sessions/, searched recursively for chat_history.jsonl, or $GROK_HOME/sessions/)
@@ -177,6 +178,7 @@ SOURCE_CHOICES = [
     "codex",
     "grok",
     "kiro",
+    "kirocrew",
     "opencode",
     "pi",
 ]
@@ -427,6 +429,9 @@ def export(
     kiro_only: Annotated[
         bool, typer.Option("--kiro-only", help="Only export Kiro CLI")
     ] = False,
+    kirocrew_only: Annotated[
+        bool, typer.Option("--kirocrew-only", help="Only export KiroCrew")
+    ] = False,
     opencode_only: Annotated[
         bool, typer.Option("--opencode-only", help="Only export OpenCode CLI")
     ] = False,
@@ -496,6 +501,7 @@ def export(
     - claude_code: Claude Code (~/.claude/projects/)
     - codex: Codex (~/.codex/sessions/)
     - kiro_cli: Kiro CLI (~/Library/Application Support/kiro-cli/)
+    - kirocrew: KiroCrew (~/.kiro/crew/sessions/ or $KIROCREW_HOME/sessions/; export-only, not a harness)
     - opencode: OpenCode CLI (~/.local/share/opencode/storage/)
     - pi: pi coding agent (~/.pi/agent/sessions/)
     - grok: Grok Build (~/.grok/sessions/, searched recursively for chat_history.jsonl, or $GROK_HOME/sessions/)
@@ -504,6 +510,7 @@ def export(
         session-export                          # Export all sources
         session-export --claude-only            # Only Claude Code
         session-export --sources opencode --sources pi  # Specific sources
+        session-export --kirocrew-only          # Only KiroCrew transcripts
         session-export --dated --backup         # Dated output with backup
         session-export --obsidian               # Also write Obsidian vault notes
         session-export --obsidian --obsidian-dry-run  # Preview vault export
@@ -527,6 +534,7 @@ def export(
         "codex": codex_only,
         "grok": grok_only,
         "kiro": kiro_only,
+        "kirocrew": kirocrew_only,
         "opencode": opencode_only,
         "pi": pi_only,
     }

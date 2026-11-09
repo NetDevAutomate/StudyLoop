@@ -783,6 +783,7 @@ session-export --codex-only
 session-export --grok-only
 session-export --opencode-only
 session-export --pi-only
+session-export --kirocrew-only   # KiroCrew transcripts (export-only source)
 
 # Also write Obsidian session-memory notes (see Obsidian Vault Setup above)
 session-export --obsidian
@@ -1032,6 +1033,7 @@ global launcher.
 Check that the AI tool's data directory exists:
 - Claude Code: `~/.claude/projects/`
 - Kiro CLI: `~/Library/Application Support/kiro-cli/data.sqlite3` (macOS)
+- KiroCrew: `~/.kiro/crew/sessions/` (or `$KIROCREW_HOME/sessions/`); only transcripts with conversation rows are stored, cron stubs count as `empty`
 - Codex CLI: exported from Codex transcript storage if present on this machine
 - OpenCode: `~/.local/share/opencode/storage/`
 - pi: `~/.pi/agent/sessions/`

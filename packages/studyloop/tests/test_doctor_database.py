@@ -173,12 +173,15 @@ class TestLegacySourceVisibility:
         assert "Nothing to fix" in row.fix_hint
 
     def test_passes_when_every_source_is_supported(self, tmp_path: Path):
-        from studyloop.harnesses import SESSION_SOURCE_BY_HARNESS
+        from studyloop.harnesses import EXPORT_ONLY_SOURCES, SESSION_SOURCE_BY_HARNESS
 
         supported = dict.fromkeys(SESSION_SOURCE_BY_HARNESS.values(), 1)
         # study_mentor is written by tutor-checkpoint: a first-party source, not
         # a harness, so it is absent from SESSION_SOURCE_BY_HARNESS yet supported.
         supported["study_mentor"] = 1
+        # Export-only sources (KiroCrew) have an exporter but no harness; their
+        # sessions are admitted and must never be reported as retired either.
+        supported.update(dict.fromkeys(EXPORT_ONLY_SOURCES, 1))
         db = self._build_db(tmp_path / "sessions.db", supported)
         row = self._legacy_row(self._run(db))
 

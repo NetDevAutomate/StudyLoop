@@ -25,6 +25,7 @@ from agent_session_tools.context.scope import (
 from agent_session_tools.migrations import migrate
 from agent_session_tools.query_logic import list_sessions, search, stats
 from agent_session_tools.sources import (
+    EXPORT_ONLY_SOURCES,
     FIRST_PARTY_SOURCES,
     SUPPORTED_SOURCES,
     is_supported,
@@ -105,12 +106,13 @@ def _raw_session_count(path: Path) -> int:
 
 
 class TestSupportedSources:
-    def test_is_the_six_harnesses_plus_the_first_party_label(self):
+    def test_is_the_six_harnesses_plus_export_only_and_first_party_labels(self):
         assert SUPPORTED_SOURCES == {
             "claude_code",
             "codex",
             "grok",
             "kiro_cli",
+            "kirocrew",
             "opencode",
             "pi",
             "study_mentor",
@@ -120,6 +122,23 @@ class TestSupportedSources:
         # tutor_checkpoint writes it live; no exporter declares it.
         assert FIRST_PARTY_SOURCES == {"study_mentor"}
         assert SUPPORTED_SOURCES - FIRST_PARTY_SOURCES == {
+            "claude_code",
+            "codex",
+            "grok",
+            "kiro_cli",
+            "kirocrew",
+            "opencode",
+            "pi",
+        }
+
+    def test_kirocrew_is_export_only_not_a_harness(self):
+        # An exporter declares it, so it is admitted; no harness launches it, so
+        # it is outside the six-harness ruling. The parity guard in
+        # packages/studyloop/tests/test_adapter_parity.py binds this literal to
+        # the harness contract's copy.
+        assert EXPORT_ONLY_SOURCES == {"kirocrew"}
+        assert is_supported("kirocrew")
+        assert SUPPORTED_SOURCES - FIRST_PARTY_SOURCES - EXPORT_ONLY_SOURCES == {
             "claude_code",
             "codex",
             "grok",

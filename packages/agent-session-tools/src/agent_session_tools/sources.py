@@ -18,6 +18,13 @@ so a harness cannot be added to the registry and forgotten here, plus
 ``tutor_checkpoint`` (receipt §4.4), which no exporter declares because it is
 not a harness.
 
+``kirocrew`` is the one exporter whose source is not a harness: KiroCrew is an
+autonomous agent built on kiro-cli, not a study mentor StudyLoop launches, so
+its sessions are imported and searchable but it joins none of the launch layers
+(adapters, installers, doctor's agent table, study extraction). The ruling's
+six-harness set is unchanged; ``EXPORT_ONLY_SOURCES`` names the exception so
+the parity guard can hold both sets to one literal.
+
 Import direction (do not reverse): ``context.scope`` imports this module
 *inside* its predicate function. ``agent_session_tools.exporters`` reaches
 ``context.capture`` -> ``context.scope`` at import time, so a module-level
@@ -34,6 +41,10 @@ from .exporters import EXPORTERS
 # Written directly by ``tutor_checkpoint`` (``tutor_checkpoint.py:42``) as a
 # first-party checkpoint source, not by an exporter and not by a harness.
 FIRST_PARTY_SOURCES: frozenset[str] = frozenset({"study_mentor"})
+
+#: Sources with an exporter but no StudyLoop harness. ``studyloop.harnesses``
+#: carries the same literal; ``test_adapter_parity.py`` binds the two.
+EXPORT_ONLY_SOURCES: frozenset[str] = frozenset({"kirocrew"})
 
 #: Every ``sessions.source`` value a product read path will return.
 SUPPORTED_SOURCES: frozenset[str] = (

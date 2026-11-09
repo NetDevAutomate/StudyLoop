@@ -5,6 +5,7 @@ from .claude import ClaudeCodeExporter
 from .codex import CodexExporter
 from .grok import GrokExporter
 from .kiro import KiroCliExporter
+from .kirocrew import KiroCrewExporter
 from .opencode import OpenCodeExporter
 from .pi import PiExporter, PiFamilyExporter
 
@@ -16,17 +17,21 @@ __all__ = [
     "CodexExporter",
     "GrokExporter",
     "KiroCliExporter",
+    "KiroCrewExporter",
     "OpenCodeExporter",
     "PiFamilyExporter",
     "PiExporter",
 ]
 
-# Registry of available exporters
+# Registry of available exporters. Keys are the ``--sources`` names; every key
+# is a release harness except ``kirocrew``, an export-only source (see
+# ``sources.EXPORT_ONLY_SOURCES``).
 EXPORTERS = {
     "claude": ClaudeCodeExporter(),
     "codex": CodexExporter(),
     "grok": GrokExporter(),
     "kiro": KiroCliExporter(),
+    "kirocrew": KiroCrewExporter(),
     "opencode": OpenCodeExporter(),
     "pi": PiExporter,
 }

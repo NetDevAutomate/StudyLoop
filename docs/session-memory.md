@@ -22,9 +22,14 @@ session-export
 session-query list --since last-7-days
 ```
 
-The importer accepts `claude`, `codex`, `grok`, `kiro`, `opencode` and `pi` as
-`--sources` values. For example, `session-export --sources codex --sources claude`.
-The `pi` importer also handles supported oh-my-pi archives.
+The importer accepts `claude`, `codex`, `grok`, `kiro`, `kirocrew`, `opencode` and
+`pi` as `--sources` values. For example, `session-export --sources codex --sources claude`.
+The `pi` importer also handles supported oh-my-pi archives. `kirocrew` is an
+export-only source: KiroCrew's own transcripts (`~/.kiro/crew/sessions/*.jsonl`,
+or `$KIROCREW_HOME/sessions/`, with compacted turns merged back from its
+`archive/` segments) become searchable sessions, but KiroCrew is not a mentor
+harness, so it has no adapter, installer link or study extraction. Its `tool`
+rows are counted in the session metadata and not stored as messages.
 
 Re-importing a session never destroys conversation text. Harnesses rewrite a
 session's modified time on any touch, compact their own histories, and write

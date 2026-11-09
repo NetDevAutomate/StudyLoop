@@ -5,6 +5,12 @@ Grok Build, Kiro CLI, OpenCode, pi and supported oh-my-pi archives. Grok
 Build is an admitted preview harness with an automatic SessionEnd hook
 (`$GROK_HOME/hooks/studyloop.json`), same as the other release harnesses.
 
+KiroCrew transcripts (`~/.kiro/crew/sessions/`, or `$KIROCREW_HOME/sessions/`)
+are imported too, as the export-only source `kirocrew`: KiroCrew is an
+autonomous agent built on kiro-cli, not a mentor harness StudyLoop launches, so
+its sessions are searchable but it has no adapter, installer link or study
+extraction.
+
 Part of [StudyLoop](https://github.com/NetDevAutomate/StudyLoop).
 
 This checkout contains the session-memory reliability candidate, awaiting release

@@ -38,6 +38,14 @@ SESSION_SOURCE_BY_HARNESS: dict[str, str] = {
     "grok": "grok",
 }
 
+#: ``sessions.source`` labels with an exporter but no harness. KiroCrew is an
+#: autonomous agent built on kiro-cli, not a mentor StudyLoop launches: its
+#: sessions are imported and searchable, and it joins none of the launch layers
+#: (adapters, installers, doctor's agent table, study extraction). Same literal
+#: as ``agent_session_tools.sources.EXPORT_ONLY_SOURCES``; the parity test
+#: binds the two.
+EXPORT_ONLY_SOURCES: frozenset[str] = frozenset({"kirocrew"})
+
 HARNESSES: dict[str, Harness] = {
     "kiro": Harness("kiro", "Kiro CLI", "kiro-cli", True),
     "codex": Harness("codex", "Codex", "codex", True),
@@ -60,6 +68,7 @@ def get_harness(name: str) -> Harness:
 
 __all__ = [
     "CORE_HARNESSES",
+    "EXPORT_ONLY_SOURCES",
     "HARNESSES",
     "PREVIEW_HARNESSES",
     "RELEASE_HARNESSES",

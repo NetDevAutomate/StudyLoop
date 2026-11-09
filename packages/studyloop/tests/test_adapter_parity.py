@@ -10,6 +10,12 @@ registry, the export CLI's ``--sources`` choices, and the extractor's source
 filter. ``80d24e48`` dropped grok from the launch layers while the exporter
 kept it, and nothing failed. This file holds the ONE literal; every layer
 must equal it, so the next drift fails here with the layer named.
+
+One deliberate asymmetry (2026-11-09): the two *export* layers also carry the
+export-only sources (``EXPECTED_EXPORT_ONLY_SOURCES``), sessions that are
+imported and searchable without a harness behind them. Every launch layer
+still equals the six exactly, and the admitted-source sets of both packages
+are bound to the same literal below.
 """
 
 from __future__ import annotations
@@ -19,12 +25,19 @@ from pathlib import Path
 
 import pytest
 
+from agent_session_tools import sources as session_sources
 from agent_session_tools.export_sessions import SOURCE_CHOICES
 from agent_session_tools.exporters import EXPORTERS
 from studyloop import installers
+from studyloop.doctor import database as doctor_database
 from studyloop.doctor.agents import TOOL_AGENTS
 from studyloop.extractors.pipeline import STUDY_SOURCES
-from studyloop.harnesses import HARNESSES, RELEASE_HARNESSES, SESSION_SOURCE_BY_HARNESS
+from studyloop.harnesses import (
+    EXPORT_ONLY_SOURCES,
+    HARNESSES,
+    RELEASE_HARNESSES,
+    SESSION_SOURCE_BY_HARNESS,
+)
 from studyloop.web.services.session_start import ACP_CAPABLE_AGENTS
 
 #: The ruling. Harness ids as used by ``harnesses.py`` and the exporter registry.
@@ -34,14 +47,25 @@ EXPECTED_HARNESSES = frozenset({"kiro", "claude", "codex", "opencode", "pi", "gr
 #: the harness id (``kiro_cli``, ``claude_code``); the rest coincide.
 EXPECTED_SOURCES = frozenset({"kiro_cli", "claude_code", "codex", "opencode", "pi", "grok"})
 
+#: Export-only sources: an exporter and a ``--sources`` choice, but no harness.
+#: KiroCrew (2026-11-09) is an autonomous agent built on kiro-cli, not a mentor
+#: StudyLoop launches, so its sessions are imported and searchable while the
+#: six-harness ruling above is unchanged. Its registry key and source label
+#: coincide. This is the ONE literal for that set too.
+EXPECTED_EXPORT_ONLY_SOURCES = frozenset({"kirocrew"})
+
+#: Every label a product read path admits: the six, the export-only sources
+#: and ``study_mentor`` (written live by ``tutor-checkpoint``, no exporter).
+EXPECTED_ADMITTED_SOURCES = EXPECTED_SOURCES | EXPECTED_EXPORT_ONLY_SOURCES | {"study_mentor"}
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-def _layer_diff(name: str, actual: set[str]) -> str:
+def _layer_diff(name: str, actual: set[str], expected: frozenset[str] = EXPECTED_HARNESSES) -> str:
     return (
         f"{name} disagrees with the six-adapter ruling: "
-        f"missing {sorted(EXPECTED_HARNESSES - actual)}, "
-        f"unexpected {sorted(actual - EXPECTED_HARNESSES)}"
+        f"missing {sorted(expected - actual)}, "
+        f"unexpected {sorted(actual - expected)}"
     )
 
 
@@ -63,17 +87,47 @@ def test_launch_layers_enumerate_the_same_six() -> None:
         assert actual == EXPECTED_HARNESSES, _layer_diff(name, actual)
 
 
-def test_session_export_layers_enumerate_the_same_six() -> None:
-    assert set(EXPORTERS) == EXPECTED_HARNESSES, _layer_diff("exporters.EXPORTERS", set(EXPORTERS))
-    assert set(SOURCE_CHOICES) == EXPECTED_HARNESSES, _layer_diff(
-        "export_sessions.SOURCE_CHOICES", set(SOURCE_CHOICES)
+def test_session_export_layers_enumerate_the_six_plus_export_only() -> None:
+    """The exporter registry and ``--sources`` are the one place the export-only
+
+    sources join the six; no launch layer may follow them there.
+    """
+    expected = EXPECTED_HARNESSES | EXPECTED_EXPORT_ONLY_SOURCES
+    assert set(EXPORTERS) == expected, _layer_diff("exporters.EXPORTERS", set(EXPORTERS), expected)
+    assert set(SOURCE_CHOICES) == expected, _layer_diff(
+        "export_sessions.SOURCE_CHOICES", set(SOURCE_CHOICES), expected
     )
+
+
+def test_export_only_sources_agree_at_every_layer() -> None:
+    """Both packages carry the export-only literal; neither may drift, and no
+
+    export-only source may leak into a harness-only layer.
+    """
+    assert EXPORT_ONLY_SOURCES == EXPECTED_EXPORT_ONLY_SOURCES
+    assert session_sources.EXPORT_ONLY_SOURCES == EXPECTED_EXPORT_ONLY_SOURCES
+    assert not (EXPECTED_EXPORT_ONLY_SOURCES & EXPECTED_HARNESSES)
+    assert not (EXPECTED_EXPORT_ONLY_SOURCES & set(SESSION_SOURCE_BY_HARNESS.values()))
+    for key in EXPECTED_EXPORT_ONLY_SOURCES:
+        assert EXPORTERS[key].source_name == key, "export-only key and source label must coincide"
+
+
+def test_admitted_sources_agree_between_exporters_and_doctor() -> None:
+    """``sources.SUPPORTED_SOURCES`` is derived from the exporters; the doctor's
+
+    retired-source check derives its copy from the harness contract. The doctor
+    module's comment promises this binding; this is it.
+    """
+    assert session_sources.SUPPORTED_SOURCES == EXPECTED_ADMITTED_SOURCES
+    assert doctor_database._SUPPORTED_SOURCES == EXPECTED_ADMITTED_SOURCES
+    assert doctor_database._SUPPORTED_SOURCES == session_sources.SUPPORTED_SOURCES
 
 
 def test_source_labels_agree_between_contract_and_extractor() -> None:
     assert set(SESSION_SOURCE_BY_HARNESS.values()) == EXPECTED_SOURCES
     assert STUDY_SOURCES == EXPECTED_SOURCES, (
-        "extractors.pipeline.STUDY_SOURCES must be derived from the harness contract: "
+        "extractors.pipeline.STUDY_SOURCES must be derived from the harness contract "
+        "(export-only sources are not study sessions): "
         f"missing {sorted(EXPECTED_SOURCES - STUDY_SOURCES)}, "
         f"unexpected {sorted(STUDY_SOURCES - EXPECTED_SOURCES)}"
     )
