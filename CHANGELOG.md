@@ -9,6 +9,14 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- Structured `session-sync push <peer>` no longer refuses a whole scope because a parked topic
+  or study note points at a study session from before record ownership existed. In an entirely
+  unassigned database the read path shows such legacy rows, and a new parked topic may reference
+  one, but the replication projection carries learner rows only through their owner rows, so the
+  owned child travelled without its parent and the sender's own closure check stopped the
+  transfer ("Learner study dependency is absent"). A child is now carried only when its parent is;
+  until the parent is claimed, the child stays local and everything else in the scope replicates.
+  The unowned parents are the rows the projection already reports in its legacy counts.
 - Structured `session-sync push <peer>` no longer stalls for the whole run on a large database.
   The sender's content projection constrained both columns of `context_native_message_sources`'
   composite key with `IN (SELECT …)`, and SQLite answered that with one index search driven by

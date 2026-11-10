@@ -216,12 +216,23 @@ def _select(conn, policy, scope, *, _include_withdrawn=False, _staging=None):
                 scope=scope,
                 _include_withdrawn=_include_withdrawn,
             )
+            # The parent must be SELECTED, not merely visible. In an entirely
+            # unassigned database the visibility predicate also admits legacy
+            # study sessions with no owner row, but this projection selects
+            # learner rows through their owner rows only, so such a parent is
+            # never in the projection and its owned child would fail the
+            # closure check ("Learner study dependency is absent") and refuse
+            # the whole scope. The first real push hit exactly that: three
+            # owned parked topics whose study sessions predate ownership.
+            # Requiring an explicit owner on the parent makes "what the child
+            # may reference" and "what the projection carries" the same set;
+            # the child stays local until its parent is claimed.
             clause += (
                 " AND (r.study_session_id IS NULL OR EXISTS (SELECT 1 FROM study_sessions parent "
                 "WHERE parent.id=r.study_session_id AND (parent.session_id IS NULL OR "
                 "parent.session_id IN (SELECT id FROM replica_sessions)) AND "
-                + parent
-                + "))"
+                "EXISTS (SELECT 1 FROM context_record_owners pown WHERE pown.table_name='study_sessions' "
+                "AND pown.row_id=CAST(parent.id AS TEXT)) AND " + parent + "))"
             )
             params = [*params, *parent_values]
         owner_queries.append(
