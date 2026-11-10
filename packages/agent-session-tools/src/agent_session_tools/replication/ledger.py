@@ -18,6 +18,7 @@ from .content import apply_in_transaction
 from .policy import PeerPolicy, ReplicaError, check_plan, hello, state
 from .retention import PeerContribution
 from .snapshot import MAX_BYTES, MAX_ROWS, _select, export_snapshot, export_staged
+from .staging import MAX_STAGED_ROWS
 
 OBJECTS = {
     "session": ("sessions", "sessions"),
@@ -72,9 +73,21 @@ def _manifest(snapshot):
     )
 
 
-def _objects(value, *, controls=False):
-    if not isinstance(value, list) or len(value) > MAX_ROWS:
-        raise ReplicaError("Invalid replica object manifest")
+def _objects(value, *, controls=False, limit=MAX_ROWS):
+    """Validate an object manifest; *limit* is the most entries it may carry.
+
+    Control batches (retirements, permissions) stay at ``MAX_ROWS``, the size
+    their senders page at. An offer's manifest names one entry per replicated
+    object, and a staged transfer may carry ``MAX_STAGED_ROWS`` rows, so an
+    offer is checked against that bound (and, like every sealed packet,
+    against ``MAX_BYTES``). Before this, the first push of a 134,738-object
+    database was refused here with a message that named nothing.
+    """
+    if not isinstance(value, list) or len(value) > limit:
+        raise ReplicaError(
+            f"Invalid replica object manifest: {len(value) if isinstance(value, list) else 'not a list'}"
+            f" entries, limit {limit}"
+        )
     expected = {"kind", "object_id"} | ({"scope", "retired_at"} if controls else set())
     seen = set()
     for row in value:
@@ -116,7 +129,7 @@ def _offer(offer, *, historical=False):
         r"[0-9a-f]{64}", offer["snapshot_sha256"]
     ):
         raise ReplicaError("Invalid offered snapshot hash")
-    _objects(offer["objects"])
+    _objects(offer["objects"], limit=MAX_STAGED_ROWS)
     if not legacy and (
         type(offer["generation"]) is not int or not 0 <= offer["generation"] < 2**63
     ):

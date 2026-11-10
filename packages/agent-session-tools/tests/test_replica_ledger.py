@@ -2164,3 +2164,50 @@ def test_permanent_forget_wins_over_withdrawal_regrant_and_native_reimport(
         .fetchone()
     )
     assert permissions.current(b["conn"], "a", "personal", "in")[0] == 2
+
+
+# ---------------------------------------------------------------------------
+# 2026-11-10: the first real push (6,289 sessions, 128,430 evidence rows) built
+# a 134,738-entry offer manifest. The staged body may carry MAX_STAGED_ROWS, but
+# the manifest check still applied the 100,000-row snapshot bound and refused
+# the offer as "Invalid replica object manifest". An offer's manifest is bounded
+# like the body it describes; control batches keep the smaller bound they page at.
+# ---------------------------------------------------------------------------
+
+
+def _manifest(count):
+    return [{"kind": "evidence", "object_id": f"e{i}"} for i in range(count)]
+
+
+def test_offer_manifest_may_name_every_object_of_a_staged_body(pair):
+    from agent_session_tools.replication.snapshot import MAX_ROWS
+    from agent_session_tools.replication.staging import MAX_STAGED_ROWS
+
+    value = offer(pair)
+    # The real case: more objects than a snapshot body may hold, far fewer than
+    # a staged body may. 134,738 entries on 2026-11-10; this is the same shape.
+    value["objects"] = _manifest(MAX_ROWS + 1)
+    reseal(value)
+    ledger._offer(value)
+    # The row bound still exists for offers, at the staged body's size.
+    with pytest.raises(
+        ReplicaError, match="object manifest: 1000001 entries, limit 1000000"
+    ):
+        ledger._objects(_manifest(MAX_STAGED_ROWS + 1), limit=MAX_STAGED_ROWS)
+    # Inside _offer the 32 MiB packet bound is reached first (~42 bytes an
+    # entry, so ~800k entries); that is a bound on the sealed offer as a
+    # whole, not a second manifest rule.
+    value["objects"] = _manifest(MAX_STAGED_ROWS + 1)
+    reseal(value)
+    with pytest.raises(ReplicaError, match="oversized replica metadata"):
+        ledger._offer(value)
+
+
+def test_control_manifests_keep_the_paging_bound(pair):
+    from agent_session_tools.replication.snapshot import MAX_ROWS
+
+    ledger._objects(_manifest(MAX_ROWS))
+    with pytest.raises(
+        ReplicaError, match="object manifest: 100001 entries, limit 100000"
+    ):
+        ledger._objects(_manifest(MAX_ROWS + 1))

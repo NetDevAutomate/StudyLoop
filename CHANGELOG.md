@@ -9,6 +9,12 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- Structured `session-sync push <peer>` accepts an offer that names more than 100,000 objects.
+  The manifest check applied the snapshot body's row bound even though the body itself may be
+  staged at up to 1,000,000 rows, so a 134,738-object database was refused with "Invalid replica
+  object manifest". Offers are now checked against the staged bound (and, as before, the 32 MiB
+  packet bound); control batches keep the smaller bound they page at. The error names the count
+  and the limit.
 - Structured `session-sync push <peer>` no longer refuses a whole scope because a parked topic
   or study note points at a study session from before record ownership existed. In an entirely
   unassigned database the read path shows such legacy rows, and a new parked topic may reference
