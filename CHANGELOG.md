@@ -9,6 +9,12 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- Structured `session-sync push <peer>` no longer fails a healthy first transfer with "Replica
+  connection deadline exceeded". The wire's 120 s deadline was a budget for the whole connection,
+  set when it opened; a first content transfer streams hundreds of 4 MiB chunks over ssh and was
+  cut off at about 45 s with both peers still answering. The deadline is now an idle timeout: it
+  bounds how long a peer may go silent, and an exchange that keeps moving is bounded by the byte
+  and request limits instead.
 - Structured `session-sync push <peer>` accepts an offer that names more than 100,000 objects.
   The manifest check applied the snapshot body's row bound even though the body itself may be
   staged at up to 1,000,000 rows, so a 134,738-object database was refused with "Invalid replica

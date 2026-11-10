@@ -382,6 +382,56 @@ def test_wire_bounds_header_and_deadline(replicas):
             peer.call("hello", {})
 
 
+def test_wire_deadline_is_idle_time_not_a_whole_connection_budget(replicas):
+    """A peer that keeps answering is never cut off by the connection's age.
+
+    The first real content transfer (hundreds of 4 MiB chunks over ssh) failed
+    at ~45 s under a whole-connection budget of 120 s with both sides healthy
+    (2026-11-10). The deadline bounds how long a peer may go silent; the
+    exchange itself is bounded by MAX_SESSION_BYTES and MAX_REQUESTS.
+    """
+    import time
+
+    # A peer that answers every request after a pause of half the timeout:
+    # each individual wait is fine, the total exceeds the timeout several times.
+    code = (
+        "import os,struct,json,sys,time\n"
+        "r,w=0,1\n"
+        "def read(n):\n"
+        "    b=b''\n"
+        "    while len(b)<n:\n"
+        "        c=os.read(r,n-len(b))\n"
+        "        if not c: sys.exit(0)\n"
+        "        b+=c\n"
+        "    return b\n"
+        "while True:\n"
+        "    size=struct.unpack('!I',read(4))[0]; req=json.loads(read(size))\n"
+        "    time.sleep(0.12)\n"
+        "    body=json.dumps({'sequence':req['sequence'],'ok':True,'result':{'n':req['sequence']}}).encode()\n"
+        "    os.write(w,struct.pack('!I',len(body))+body)\n"
+    )
+    with closing(
+        ProcessConnection([sys.executable, "-I", "-c", code], timeout=0.25)
+    ) as peer:
+        started = time.monotonic()
+        for n in range(1, 7):
+            assert peer.call("hello", {}) == {"n": n}
+        assert time.monotonic() - started > 0.6, (
+            "six answers took longer than two timeouts"
+        )
+    # The same peer, silent once, still fails on the idle rule.
+    silent = code.replace(
+        "time.sleep(0.12)", "time.sleep(0.12 if req['sequence']<3 else 60)"
+    )
+    with closing(
+        ProcessConnection([sys.executable, "-I", "-c", silent], timeout=0.25)
+    ) as peer:
+        assert peer.call("hello", {}) == {"n": 1}
+        assert peer.call("hello", {}) == {"n": 2}
+        with pytest.raises(ReplicaError, match="deadline"):
+            peer.call("hello", {})
+
+
 def test_hello_cannot_relabel_an_authenticated_peer(replicas):
     a, b = local(replicas["a"]), local(replicas["b"])
     hello = b.call("hello", {})

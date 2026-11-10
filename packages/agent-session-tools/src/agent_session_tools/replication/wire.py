@@ -27,12 +27,30 @@ def _object(pairs):
 
 
 class Frames:
+    """Length-prefixed JSON frames over a pair of pipes, with an idle deadline.
+
+    ``timeout`` bounds how long either side may wait for the OTHER side to make
+    progress: a peer that stops reading or writing for that long fails the
+    connection. It is not a budget for the whole exchange. The first content
+    transfer between two real databases is hundreds of megabytes streamed in
+    4 MiB chunks over ssh, and under a whole-connection budget of 120 s it
+    failed at ~45 s of steady 4 MiB chunks with both sides healthy
+    (2026-11-10). The exchange is bounded by ``MAX_SESSION_BYTES`` and
+    ``MAX_REQUESTS`` instead; a peer that keeps answering may take as long as
+    those allow.
+    """
+
     def __init__(self, reader, writer, *, timeout: float = 120):
         self.reader, self.writer = reader, writer
         os.set_blocking(reader, False)
         os.set_blocking(writer, False)
+        self.timeout = timeout
         self.deadline = time.monotonic() + timeout
         self.transferred = 0
+
+    def _progress(self):
+        """The other side moved; it has another ``timeout`` to move again."""
+        self.deadline = time.monotonic() + self.timeout
 
     def _wait(self, fd, *, write=False):
         remaining = self.deadline - time.monotonic()
@@ -59,6 +77,7 @@ class Frames:
                     "Replica connection ended before a complete response"
                 )
             result.extend(chunk)
+            self._progress()
         return bytes(result)
 
     def _budget(self, size):
@@ -100,6 +119,7 @@ class Frames:
             if not written:
                 raise ReplicaError("Replica connection could not write a frame")
             packet = packet[written:]
+            self._progress()
 
 
 class ProcessConnection:
