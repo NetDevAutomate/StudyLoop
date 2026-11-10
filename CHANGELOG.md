@@ -7,6 +7,16 @@ experience may change before `1.0.0`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `just spec-check` and CI's `spec-check` job pass again. The release gate's deferral marker in
+  an openspec change's `.openspec.yaml` is now `x-deferred:` (was `deferred:`): the OpenSpec
+  validator rejects keys it does not know, `--strict` turns that warning into a failure, and the
+  strict run covers active changes, so the job had been red since the key was added. OpenSpec's
+  `x-` prefix is reserved for tool-specific metadata; `OPENSPEC_VERSION` moves from 1.14.1 to
+  1.16.0, the first release that documents and honours it. The convention is now written down in
+  `docs/contributor-conventions.md`.
+
 ### Added
 
 - `session-export` imports KiroCrew transcripts as the export-only source `kirocrew`

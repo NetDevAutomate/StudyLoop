@@ -127,15 +127,22 @@ def _git(repo_root: Path, *args: str) -> str:
 
 
 def _deferred_reason(change_dir: Path) -> str | None:
-    """The change's explicit ``deferred:`` reason, or None.
+    """The change's explicit ``x-deferred:`` reason, or None.
+
+    The key carries the ``x-`` prefix because ``.openspec.yaml`` belongs to the
+    OpenSpec CLI, whose strict validation (``just spec-check`` and CI's
+    ``spec-check`` job run ``validate --specs --all --strict``, active changes
+    included) fails on any key it does not know. OpenSpec 1.16 reserves ``x-``
+    for tool-specific metadata and ignores such keys; a bare ``deferred:`` kept
+    CI red for as long as it existed.
 
     Read with a line match rather than a YAML parser so this script keeps its
-    stdlib-only property. A bare ``deferred:`` with no reason does NOT count —
+    stdlib-only property. A bare ``x-deferred:`` with no reason does NOT count —
     an unexplained deferral is indistinguishable from a forgotten one, which is
     the state this guard exists to catch.
 
-    The reason is usually written as a YAML block scalar (``deferred: >-`` with
-    the text on the indented lines below). The block indicator is not the
+    The reason is usually written as a YAML block scalar (``x-deferred: >-``
+    with the text on the indented lines below). The block indicator is not the
     reason: the indented continuation is, joined into one line, and an
     indicator with nothing under it is an unexplained deferral like any other.
     """
@@ -144,7 +151,7 @@ def _deferred_reason(change_dir: Path) -> str | None:
         return None
     lines = meta.read_text(encoding="utf-8").splitlines()
     for index, line in enumerate(lines):
-        match = re.match(r"\s*deferred:\s*(.*)$", line)
+        match = re.match(r"\s*x-deferred:\s*(.*)$", line)
         if not match:
             continue
         value = match.group(1).strip()
@@ -186,7 +193,7 @@ def validate_openspec_changes_shipped(repo_root: Path) -> None:
     (2026-09-04 review, Q5). This fails the release gate when any directory
     under ``openspec/changes/`` (``archive/`` excluded) has commits since the
     last tag and is not archived, unless its ``.openspec.yaml`` carries an
-    explicit ``deferred: <reason>``.
+    explicit ``x-deferred: <reason>``.
 
     Deliberately NOT part of preflight: open changes are legal during a cycle;
     only shipping one is not.
@@ -224,7 +231,7 @@ def validate_openspec_changes_shipped(repo_root: Path) -> None:
             "openspec change(s) with commits since "
             f"{last_tag} are neither archived nor deferred: {', '.join(offenders)}. "
             "Reconcile and run `openspec archive <name>`, or add "
-            "`deferred: <reason>` to the change's .openspec.yaml."
+            "`x-deferred: <reason>` to the change's .openspec.yaml."
         )
 
 

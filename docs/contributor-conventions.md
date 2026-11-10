@@ -83,7 +83,26 @@ just spec-check
 
    Changing `OPENSPEC_VERSION` is a deliberate commit: a new CLI release can add rules (1.14
    started warning on requirement bodies over 500 characters, which is how 84 warnings appeared
-   at once and hid a placeholder Purpose among them).
+   at once and hid a placeholder Purpose among them). The pin moved to 1.16.0 on 2026-11-09 for
+   the `x-` prefix below; the whole tree was validated strictly at both versions first.
+
+   **Deferring a change past a release.** The release gate
+   (`scripts/check-release-consistency.py --release`, and the `openspec-gate` hook that fires
+   on every prompt) fails when a change under `openspec/changes/` has commits since the last
+   tag and is neither archived nor deferred. To defer one, add an explained reason to its
+   `.openspec.yaml` under the key `x-deferred:`, usually as a folded scalar:
+
+```yaml
+x-deferred: >-
+  Planning-only change: 0 of 39 tasks, no code ships in the next release. Starts after
+  module-contract-v1 is archived. Deferred 2026-11-08 by the owner.
+```
+
+   The `x-` prefix is OpenSpec's reserved namespace for tool-specific metadata; the validator
+   ignores such keys. A bare `deferred:` is an unknown key, which `--strict` turns into a
+   failure in `just spec-check` and CI. An empty `x-deferred: >-` does not count: an
+   unexplained deferral is indistinguishable from a forgotten one, which is the state the gate
+   exists to catch.
 
 4. Ship the spec delta in the same pull request as the code; the spec describes behaviour, the
    tests prove it.

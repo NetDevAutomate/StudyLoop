@@ -11,7 +11,7 @@ export PYTHONWARNINGS := "ignore:builtin type swigvarlink has no __module__ attr
 # `just spec-check` and the release gate both go through that script. Bumping
 # this is a deliberate commit: a new release can add validation rules (1.14 promoted the
 # >500-character requirement finding to a warning, which is how 84 of them appeared at once).
-export OPENSPEC_VERSION := "1.14.1"
+export OPENSPEC_VERSION := "1.16.0"
 
 default:
     @just --list

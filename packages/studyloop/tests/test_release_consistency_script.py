@@ -311,8 +311,10 @@ def test_release_note_that_is_still_the_prepare_release_skeleton_fails(tmp_path:
 
 # ---------------------------------------------------------------------------
 # The openspec-shipped guard: a change with commits since the last tag must be
-# archived or carry an EXPLAINED `deferred:`. `.openspec.yaml` writes the reason
-# as a YAML folded scalar (`deferred: >-` + indented lines), and the guard's
+# archived or carry an EXPLAINED `x-deferred:` (the `x-` prefix is what the
+# OpenSpec CLI's strict validation tolerates; a bare `deferred:` is an unknown
+# key and fails `spec-check`). `.openspec.yaml` writes the reason
+# as a YAML folded scalar (`x-deferred: >-` + indented lines), and the guard's
 # line-match read the fold marker `>-` as the reason -- so an empty fold passed
 # and the printed reason was `>-`, defeating the "unexplained deferral is
 # indistinguishable from a forgotten one" rule the guard exists for.
@@ -357,7 +359,7 @@ def test_release_mode_accepts_a_folded_deferral_and_prints_its_text_not_the_fold
         tmp_path,
         openspec_yaml=(
             "schema: spec-driven\n\n"
-            "deferred: >-\n"
+            "x-deferred: >-\n"
             "  Follow-on programme; archived when the owner\n"
             "  scores the last rubric row.\n"
         ),
@@ -369,13 +371,13 @@ def test_release_mode_accepts_a_folded_deferral_and_prints_its_text_not_the_fold
     assert "deferred: Follow-on programme; archived when the owner scores the last rubric row." in (
         result.stdout
     )
-    assert "deferred: >-" not in result.stdout
+    assert "x-deferred: >-" not in result.stdout
 
 
 def test_release_mode_refuses_an_empty_folded_deferral(tmp_path: Path) -> None:
-    """`deferred: >-` with nothing under it is the forgotten-deferral case."""
+    """`x-deferred: >-` with nothing under it is the forgotten-deferral case."""
     _write_changes_fixture(
-        tmp_path, openspec_yaml="schema: spec-driven\n\ndeferred: >-\n\ncreated: 2026-09-16\n"
+        tmp_path, openspec_yaml="schema: spec-driven\n\nx-deferred: >-\n\ncreated: 2026-09-16\n"
     )
 
     result = run_release_check(tmp_path)

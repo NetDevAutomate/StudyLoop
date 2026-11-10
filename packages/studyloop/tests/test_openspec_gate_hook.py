@@ -94,7 +94,7 @@ def test_unrelated_commands_pass_silently(repo: Path) -> None:
 
 def test_deferred_change_unblocks_the_release_action(repo: Path) -> None:
     meta = repo / "openspec" / "changes" / "unshipped-thing" / ".openspec.yaml"
-    meta.write_text("deferred: waiting on the transport decision\n")
+    meta.write_text("x-deferred: waiting on the transport decision\n")
     _git(repo, "add", str(meta.relative_to(repo)))
     _git(repo, "commit", "-qm", "defer it")
 
