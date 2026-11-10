@@ -5,6 +5,7 @@ import os
 import select
 import struct
 import subprocess
+import threading
 import time
 from typing import Any, Callable
 
@@ -15,6 +16,13 @@ MARKER = "session-replica-stdio-v1"
 MAX_FRAME = MAX_BYTES + 1024 * 1024
 MAX_SESSION_BYTES = 4 * 1024 * 1024 * 1024
 MAX_REQUESTS = 4096
+#: How often the server tells a waiting client that an operation is still
+#: running. Well inside the 120 s idle deadline, and rare enough that the
+#: frames cost nothing against the session byte budget.
+HEARTBEAT_SECONDS = 15.0
+#: The heartbeat frame. It carries no sequence and no result, so it can never
+#: be mistaken for a reply; the client reads past it and resets its deadline.
+_HEARTBEAT = {"working": True}
 
 
 def _object(pairs):
@@ -47,6 +55,8 @@ class Frames:
         self.timeout = timeout
         self.deadline = time.monotonic() + timeout
         self.transferred = 0
+        #: Serialises writers: the server's heartbeat thread and its reply.
+        self.lock = threading.Lock()
 
     def _progress(self):
         """The other side moved; it has another ``timeout`` to move again."""
@@ -161,6 +171,10 @@ class ProcessConnection:
             else None,
         )
         reply = self.frames.read()
+        while reply == _HEARTBEAT:
+            # The server is still inside the operation (a 700 MB commit takes
+            # minutes); each heartbeat has already moved the idle deadline.
+            reply = self.frames.read()
         if (
             not isinstance(reply, dict)
             or set(reply) != {"sequence", "ok", "result"}
@@ -190,6 +204,46 @@ class ProcessConnection:
             self.process.stdout.close()
 
 
+class _Heartbeat:
+    """Write a heartbeat frame every ``HEARTBEAT_SECONDS`` while an operation runs.
+
+    The server handles one request at a time and the client has nothing to do
+    but wait for the reply; a receiver committing a 700 MB body says nothing
+    for minutes, and under an idle deadline that silence is indistinguishable
+    from a dead peer. A background thread writes ``_HEARTBEAT`` frames while
+    the operation runs; the frame lock keeps a heartbeat and the reply from
+    interleaving on the pipe. Stopped before the reply is written, so a reply
+    is never preceded by a partial heartbeat.
+    """
+
+    def __init__(self, frames):
+        self.frames = frames
+        self.stop = threading.Event()
+        self.failed: BaseException | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while not self.stop.wait(HEARTBEAT_SECONDS):
+            try:
+                with self.frames.lock:
+                    if self.stop.is_set():
+                        return
+                    self.frames.write(_HEARTBEAT)
+            except (
+                BaseException
+            ) as exc:  # the client went away; the reply will fail too
+                self.failed = exc
+                return
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join()
+
+
 def serve(endpoint, reader, writer, *, timeout=120):
     frames = Frames(reader, writer, timeout=timeout)
     for sequence in range(1, MAX_REQUESTS + 1):
@@ -206,14 +260,19 @@ def serve(endpoint, reader, writer, *, timeout=120):
         ):
             raise ReplicaError("Invalid replica request envelope")
         try:
-            result = endpoint.call(request["operation"], request["arguments"])
-            # Recheck immediately before encoding the result into transport bytes.
-            endpoint.check()
+            with _Heartbeat(frames):
+                result = endpoint.call(request["operation"], request["arguments"])
+                # Recheck immediately before encoding the result into transport bytes.
+                endpoint.check()
         except Exception:
-            frames.write({"sequence": sequence, "ok": False, "result": None})
+            with frames.lock:
+                frames.write({"sequence": sequence, "ok": False, "result": None})
             raise ReplicaError("Replica request refused") from None
-        frames.write(
-            {"sequence": sequence, "ok": True, "result": result},
-            before_write=lambda: endpoint.before_result(request["operation"], result),
-        )
+        with frames.lock:
+            frames.write(
+                {"sequence": sequence, "ok": True, "result": result},
+                before_write=lambda: endpoint.before_result(
+                    request["operation"], result
+                ),
+            )
     raise ReplicaError("Replica request limit exceeded")

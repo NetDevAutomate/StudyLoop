@@ -9,6 +9,12 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- Structured `session-sync push <peer>` no longer loses the receipt of a transfer the receiver
+  committed. A receiver spends minutes committing a large first body (187 s for 700 MB) and the
+  protocol carried nothing meanwhile, so the sender's idle deadline fired with the receiver still
+  working; the body landed but the sender never recorded it. The server now writes a heartbeat
+  frame every 15 s while an operation runs, and the client reads past heartbeats as progress. A
+  peer that goes silent for the full deadline still fails.
 - Structured `session-sync push <peer>` no longer fails a healthy first transfer with "Replica
   connection deadline exceeded". The wire's 120 s deadline was a budget for the whole connection,
   set when it opened; a first content transfer streams hundreds of 4 MiB chunks over ssh and was

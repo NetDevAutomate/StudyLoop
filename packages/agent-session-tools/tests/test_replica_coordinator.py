@@ -432,6 +432,47 @@ def test_wire_deadline_is_idle_time_not_a_whole_connection_budget(replicas):
             peer.call("hello", {})
 
 
+def test_server_heartbeats_keep_a_long_operation_alive(replicas, monkeypatch):
+    """A receiver that is working, not silent, must not be cut off by the client.
+
+    The first real commit of a 700 MB body took 187 s on the receiver while
+    the protocol carried nothing, so the sender's idle deadline fired with
+    the receiver mid-commit and the receipt was lost (2026-11-10). ``serve``
+    now writes a heartbeat frame while an operation runs; the client reads
+    past it as progress. The real server is driven here with a heartbeat
+    period and deadline scaled down 100x: a 0.5 s operation under a 0.2 s
+    deadline survives only because heartbeats arrive every 0.05 s.
+    """
+    import time
+
+    from agent_session_tools.replication import wire
+
+    code = (
+        "import sys\n"
+        "from agent_session_tools.replication import wire\n"
+        "wire.HEARTBEAT_SECONDS = float(sys.argv[1])\n"
+        "class Slow:\n"
+        "    def call(self, operation, arguments):\n"
+        "        import time; time.sleep(0.5); return {'slept': True}\n"
+        "    def check(self): pass\n"
+        "    def before_result(self, operation, result): pass\n"
+        "wire.serve(Slow(), 0, 1, timeout=0.2)\n"
+    )
+    with closing(
+        ProcessConnection([sys.executable, "-c", code, "0.05"], timeout=0.2)
+    ) as peer:
+        started = time.monotonic()
+        assert peer.call("hello", {}) == {"slept": True}
+        assert time.monotonic() - started >= 0.5
+    # Without heartbeats the same operation is a dead peer to the client.
+    with closing(
+        ProcessConnection([sys.executable, "-c", code, "60"], timeout=0.2)
+    ) as peer:
+        with pytest.raises(ReplicaError, match="deadline"):
+            peer.call("hello", {})
+    assert wire.HEARTBEAT_SECONDS == 15.0, "production period is the documented one"
+
+
 def test_hello_cannot_relabel_an_authenticated_peer(replicas):
     a, b = local(replicas["a"]), local(replicas["b"])
     hello = b.call("hello", {})
