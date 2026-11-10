@@ -9,6 +9,13 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- Structured `session-sync push <peer>` no longer stalls for the whole run on a large database.
+  The sender's content projection constrained both columns of `context_native_message_sources`'
+  composite key with `IN (SELECT …)`, and SQLite answered that with one index search driven by
+  both IN-operators, probing the cross product of the message and evidence id sets (2.5e10 pairs on
+  a 190k-message database: over 30 minutes without finishing). The second column is now a
+  correlated `EXISTS`; the same selection takes 0.1 s. A regression test pins the plan on the real
+  schema with id sets large enough that the cross-product plan cannot finish inside its budget.
 - `just spec-check` and CI's `spec-check` job pass again. The release gate's deferral marker in
   an openspec change's `.openspec.yaml` is now `x-deferred:` (was `deferred:`): the OpenSpec
   validator rejects keys it does not know, `--strict` turns that warning into a failure, and the

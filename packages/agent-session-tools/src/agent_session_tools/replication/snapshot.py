@@ -55,6 +55,22 @@ CONTEXT = (
 )
 TABLES = (*NATIVE, *records.TABLES, *CONTEXT)
 
+#: Which ``context_native_message_sources`` rows a scope carries: those whose
+#: message AND evidence are both selected. Deliberately ``IN`` + correlated
+#: ``EXISTS``, not two ``IN``s. The table's primary key is the composite
+#: ``(message_id, evidence_id)``; with both columns constrained by
+#: ``IN (SELECT ...)`` SQLite plans one index search driven by BOTH
+#: IN-operators and probes the cross product of the two id sets. On the first
+#: real push (192,768 messages x 128,430 evidence rows, 2026-11-10) that was
+#: 2.5e10 probes and the statement ran for over 30 minutes without finishing.
+#: The EXISTS form keeps the message-driven search and adds one primary-key
+#: probe per row: 0.1 s on the same database. ``test_replica_snapshot_plan``
+#: pins this on the real schema.
+NATIVE_LINK_PREDICATE = (
+    "r.message_id IN (SELECT id FROM replica_messages) "
+    "AND EXISTS (SELECT 1 FROM replica_evidence e WHERE e.id=r.evidence_id)"
+)
+
 
 @dataclass
 class Projection:
@@ -270,8 +286,7 @@ def collect(conn, policy, scope, *, _staging=None):
         "context_session_projects", "r.session_id IN (SELECT id FROM replica_sessions)"
     )
     rows["context_native_message_sources"] = p.read(
-        "context_native_message_sources",
-        "r.message_id IN (SELECT id FROM replica_messages) AND r.evidence_id IN (SELECT id FROM replica_evidence)",
+        "context_native_message_sources", NATIVE_LINK_PREDICATE
     )
     for table, selection in (
         ("context_evidence", "evidence"),
