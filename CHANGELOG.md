@@ -9,6 +9,13 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- **Session start no longer writes to `~/.claude/settings.json`.** Every session (and every
+  test that set one up) added a `projects[<dir>].hasTrustDialogAccepted` entry there to
+  pre-accept Claude Code's workspace-trust prompt. Claude Code keeps workspace trust in
+  `~/.claude.json` and ignores a `projects` map in settings.json, so the entries did nothing
+  and grew the file without bound (4,039 entries, 602 KiB on one host). The write is removed
+  for every harness; existing entries can be dropped with
+  `ccs fix --only foreign-projects --apply`.
 - Structured `session-sync push <peer>` no longer loses the receipt of a transfer the receiver
   committed. A receiver spends minutes committing a large first body (187 s for 700 MB) and the
   protocol carried nothing meanwhile, so the sender's idle deadline fired with the receiver still

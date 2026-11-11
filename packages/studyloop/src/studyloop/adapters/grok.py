@@ -12,9 +12,8 @@ The first real-auth live run for grok (issue #21, 2026-09-16) sat on that
 dialog for both scripted turns. Grok persists the answer in
 ``$GROK_HOME/trusted_folders.toml`` (``[folders."<path>"] trusted = true``,
 ``decided_at = <epoch seconds>``; Grok CLI 1.0.30), so setup pre-trusts the
-session dir and its parent there -- the same thing ``_ensure_claude_trust``
-does for Claude Code in ``~/.claude/settings.json``, and nothing more: no
-other Grok permission (``ui.yolo``, tool approval, hooks trust) is touched.
+session dir and its parent there, and nothing more: no other Grok permission
+(``ui.yolo``, tool approval, hooks trust) is touched.
 """
 
 from __future__ import annotations

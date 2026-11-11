@@ -661,23 +661,27 @@ def _fail_on_server_side_errors(request: pytest.FixtureRequest):
 # ---------------------------------------------------------------------------
 # Session-start writes into the developer's harness config
 #
-# Two session-start side effects write into the real home unless redirected:
-# ``session.orchestrator._ensure_claude_trust`` adds the session directory to
-# Claude Code's trusted projects in its user settings file, and the Kiro
-# adapter rewrites the real ``study-mentor.json`` (``KIRO_AGENTS_DIR`` is
-# bound at import time in two modules, as the session-dir note above explains).
-# The real-home write guard below found both: 33 tests were adding temp
-# session paths to the developer's Claude trust list on every suite run.
+# Session-start side effects write into the real home unless redirected: the
+# Kiro adapter rewrites the real ``study-mentor.json`` (``KIRO_AGENTS_DIR`` is
+# bound at import time in two modules, as the session-dir note above explains)
+# and Grok Build's adapter pre-trusts the session dir under ``$GROK_HOME``.
+# ``session.orchestrator.setup_session_dir`` used to add the session dir to
+# Claude Code's trusted projects in ``~/.claude/settings.json`` too; the
+# real-home write guard below found 33 tests doing that on every suite run,
+# and the write itself turned out to be dead weight (Claude Code ignores a
+# ``projects`` map there), so it is gone. ``isolated_harness_home`` is the
+# throwaway home; tests that assert "nothing touched Claude's settings" build
+# a settings file under it.
+@pytest.fixture()
+def isolated_harness_home(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("studyloop-isolated-harness-home")
+
+
 @pytest.fixture(autouse=True)
 def _isolate_session_start_harness_writes(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    isolated_harness_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path_factory.mktemp("studyloop-isolated-harness-home")
-    from studyloop.session import orchestrator as _orchestrator
-
-    monkeypatch.setattr(
-        _orchestrator, "_claude_settings_path", lambda: home / ".claude" / "settings.json"
-    )
+    home = isolated_harness_home
     # Grok Build's adapter pre-trusts every session dir in $GROK_HOME/
     # trusted_folders.toml (2026-09-16); the installer and exporter resolve the
     # same variable. Point it at the throwaway home so no unit test can reach

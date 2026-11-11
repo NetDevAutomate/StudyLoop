@@ -22,55 +22,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _claude_settings_path() -> Path:
-    """Claude Code's user settings file -- resolved here so tests can retarget it."""
-    from pathlib import Path as _Path
-
-    return _Path.home() / ".claude" / "settings.json"
-
-
-def _ensure_claude_trust(directory: Path) -> None:
-    """Add a directory to Claude Code's trusted projects in its user settings.
-
-    Trust is checked by walking up the directory tree, so trusting the
-    sessions parent dir covers all future session directories.
-    """
-    import json
-
-    claude_settings = _claude_settings_path()
-    if not claude_settings.exists():
-        return  # No Claude Code installed
-
-    try:
-        data = json.loads(claude_settings.read_text())
-    except (json.JSONDecodeError, OSError):
-        return
-
-    projects = data.setdefault("projects", {})
-    dir_key = str(directory)
-
-    if projects.get(dir_key, {}).get("hasTrustDialogAccepted"):
-        return  # Already trusted
-
-    projects.setdefault(dir_key, {})["hasTrustDialogAccepted"] = True
-
-    # Atomic write via temp file
-    import tempfile
-
-    try:
-        tmp_fd, tmp_path = tempfile.mkstemp(dir=str(claude_settings.parent), suffix=".json")
-    except OSError:
-        return
-
-    try:
-        with os.fdopen(tmp_fd, "w") as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp_path, claude_settings)
-    except Exception:
-        with __import__("contextlib").suppress(OSError):
-            os.unlink(tmp_path)
-
-
 def setup_session_dir(
     session_dir: Path,
     topic: str,
@@ -79,13 +30,14 @@ def setup_session_dir(
 ) -> Path:
     """Create session directory with CLAUDE.md and studyloop wrapper.
 
-    ``agent`` names the harness the session will launch. Claude Code's
-    trust-list pre-write below only serves a Claude session; for any other
-    named harness it is skipped, so a pi/OpenCode/Grok Build session never
-    edits the learner's real ``~/.claude/settings.json`` (found 2026-09-16 by
-    the real-harness-auth acceptance run's real-home write guard). ``None``
-    -- callers that do not yet say -- keeps the historical unconditional
-    pre-trust.
+    ``agent`` names the harness the session will launch. It is accepted for
+    every caller's benefit and currently unused: nothing here depends on the
+    harness. In particular this function never writes to the learner's
+    harness config. It used to add the session dir to a ``projects`` map in
+    ``~/.claude/settings.json`` to pre-accept Claude Code's workspace-trust
+    prompt, but Claude Code keeps that state in ``~/.claude.json`` and ignores
+    a ``projects`` key in settings.json, so the entries did nothing and grew
+    the file without bound (4,039 entries, 602 KiB on one host).
 
     Returns the path to the studyloop wrapper script.
     """
@@ -101,15 +53,6 @@ def setup_session_dir(
             "Do not search for code or project files here.\n\n"
             "Use `studyloop topic` to log topics and `studyloop park` to park questions.\n"
         )
-
-    # Pre-trust the session directory for Claude Code so the workspace
-    # trust prompt doesn't block automated (non-interactive) sessions.
-    # Trust is stored in ~/.claude/settings.json under projects[path].hasTrustDialogAccepted.
-    # Trust both the parent (for future sessions) AND the specific session dir
-    # (Claude Code may not walk up the tree for all trust checks).
-    if agent is None or agent == "claude":
-        _ensure_claude_trust(session_dir.parent)
-        _ensure_claude_trust(session_dir)
 
     # Create a studyloop wrapper in the session directory that uses the
     # correct Python (the one running this process). Without this, any

@@ -126,9 +126,8 @@ class TestGrokFolderTrust:
     on the first real-auth live run (2026-09-16): both scripted turns timed
     out on that dialog. Grok persists the answer in
     ``$GROK_HOME/trusted_folders.toml`` (``[folders."<path>"] trusted = true``),
-    so setup pre-trusts the session dir the same way ``_ensure_claude_trust``
-    does for Claude Code -- in Grok's own file, never by weakening any of
-    its other permissions.
+    so setup pre-trusts the session dir in Grok's own file, never by
+    weakening any of its other permissions.
     """
 
     @pytest.fixture()
