@@ -7,56 +7,6 @@ experience may change before `1.0.0`.
 
 ## [Unreleased]
 
-### Fixed
-
-- **Session start no longer writes to `~/.claude/settings.json`.** Every session (and every
-  test that set one up) added a `projects[<dir>].hasTrustDialogAccepted` entry there to
-  pre-accept Claude Code's workspace-trust prompt. Claude Code keeps workspace trust in
-  `~/.claude.json` and ignores a `projects` map in settings.json, so the entries did nothing
-  and grew the file without bound (4,039 entries, 602 KiB on one host). The write is removed
-  for every harness; existing entries can be dropped with
-  `ccs fix --only foreign-projects --apply`.
-- Structured `session-sync push <peer>` no longer loses the receipt of a transfer the receiver
-  committed. A receiver spends minutes committing a large first body (187 s for 700 MB) and the
-  protocol carried nothing meanwhile, so the sender's idle deadline fired with the receiver still
-  working; the body landed but the sender never recorded it. The server now writes a heartbeat
-  frame every 15 s while an operation runs, and the client reads past heartbeats as progress. A
-  peer that goes silent for the full deadline still fails.
-- Structured `session-sync push <peer>` no longer fails a healthy first transfer with "Replica
-  connection deadline exceeded". The wire's 120 s deadline was a budget for the whole connection,
-  set when it opened; a first content transfer streams hundreds of 4 MiB chunks over ssh and was
-  cut off at about 45 s with both peers still answering. The deadline is now an idle timeout: it
-  bounds how long a peer may go silent, and an exchange that keeps moving is bounded by the byte
-  and request limits instead.
-- Structured `session-sync push <peer>` accepts an offer that names more than 100,000 objects.
-  The manifest check applied the snapshot body's row bound even though the body itself may be
-  staged at up to 1,000,000 rows, so a 134,738-object database was refused with "Invalid replica
-  object manifest". Offers are now checked against the staged bound (and, as before, the 32 MiB
-  packet bound); control batches keep the smaller bound they page at. The error names the count
-  and the limit.
-- Structured `session-sync push <peer>` no longer refuses a whole scope because a parked topic
-  or study note points at a study session from before record ownership existed. In an entirely
-  unassigned database the read path shows such legacy rows, and a new parked topic may reference
-  one, but the replication projection carries learner rows only through their owner rows, so the
-  owned child travelled without its parent and the sender's own closure check stopped the
-  transfer ("Learner study dependency is absent"). A child is now carried only when its parent is;
-  until the parent is claimed, the child stays local and everything else in the scope replicates.
-  The unowned parents are the rows the projection already reports in its legacy counts.
-- Structured `session-sync push <peer>` no longer stalls for the whole run on a large database.
-  The sender's content projection constrained both columns of `context_native_message_sources`'
-  composite key with `IN (SELECT …)`, and SQLite answered that with one index search driven by
-  both IN-operators, probing the cross product of the message and evidence id sets (2.5e10 pairs on
-  a 190k-message database: over 30 minutes without finishing). The second column is now a
-  correlated `EXISTS`; the same selection takes 0.1 s. A regression test pins the plan on the real
-  schema with id sets large enough that the cross-product plan cannot finish inside its budget.
-- `just spec-check` and CI's `spec-check` job pass again. The release gate's deferral marker in
-  an openspec change's `.openspec.yaml` is now `x-deferred:` (was `deferred:`): the OpenSpec
-  validator rejects keys it does not know, `--strict` turns that warning into a failure, and the
-  strict run covers active changes, so the job had been red since the key was added. OpenSpec's
-  `x-` prefix is reserved for tool-specific metadata; `OPENSPEC_VERSION` moves from 1.14.1 to
-  1.16.0, the first release that documents and honours it. The convention is now written down in
-  `docs/contributor-conventions.md`.
-
 ### Added
 
 - `session-export` imports KiroCrew transcripts as the export-only source `kirocrew`
@@ -258,6 +208,54 @@ experience may change before `1.0.0`.
   until then it prints this notice and otherwise behaves as before.
 
 ### Fixed
+
+- **Session start no longer writes to `~/.claude/settings.json`.** Every session (and every
+  test that set one up) added a `projects[<dir>].hasTrustDialogAccepted` entry there to
+  pre-accept Claude Code's workspace-trust prompt. Claude Code keeps workspace trust in
+  `~/.claude.json` and ignores a `projects` map in settings.json, so the entries did nothing
+  and grew the file without bound (4,039 entries, 602 KiB on one host). The write is removed
+  for every harness; existing entries can be dropped with
+  `ccs fix --only foreign-projects --apply`.
+- Structured `session-sync push <peer>` no longer loses the receipt of a transfer the receiver
+  committed. A receiver spends minutes committing a large first body (187 s for 700 MB) and the
+  protocol carried nothing meanwhile, so the sender's idle deadline fired with the receiver still
+  working; the body landed but the sender never recorded it. The server now writes a heartbeat
+  frame every 15 s while an operation runs, and the client reads past heartbeats as progress. A
+  peer that goes silent for the full deadline still fails.
+- Structured `session-sync push <peer>` no longer fails a healthy first transfer with "Replica
+  connection deadline exceeded". The wire's 120 s deadline was a budget for the whole connection,
+  set when it opened; a first content transfer streams hundreds of 4 MiB chunks over ssh and was
+  cut off at about 45 s with both peers still answering. The deadline is now an idle timeout: it
+  bounds how long a peer may go silent, and an exchange that keeps moving is bounded by the byte
+  and request limits instead.
+- Structured `session-sync push <peer>` accepts an offer that names more than 100,000 objects.
+  The manifest check applied the snapshot body's row bound even though the body itself may be
+  staged at up to 1,000,000 rows, so a 134,738-object database was refused with "Invalid replica
+  object manifest". Offers are now checked against the staged bound (and, as before, the 32 MiB
+  packet bound); control batches keep the smaller bound they page at. The error names the count
+  and the limit.
+- Structured `session-sync push <peer>` no longer refuses a whole scope because a parked topic
+  or study note points at a study session from before record ownership existed. In an entirely
+  unassigned database the read path shows such legacy rows, and a new parked topic may reference
+  one, but the replication projection carries learner rows only through their owner rows, so the
+  owned child travelled without its parent and the sender's own closure check stopped the
+  transfer ("Learner study dependency is absent"). A child is now carried only when its parent is;
+  until the parent is claimed, the child stays local and everything else in the scope replicates.
+  The unowned parents are the rows the projection already reports in its legacy counts.
+- Structured `session-sync push <peer>` no longer stalls for the whole run on a large database.
+  The sender's content projection constrained both columns of `context_native_message_sources`'
+  composite key with `IN (SELECT …)`, and SQLite answered that with one index search driven by
+  both IN-operators, probing the cross product of the message and evidence id sets (2.5e10 pairs on
+  a 190k-message database: over 30 minutes without finishing). The second column is now a
+  correlated `EXISTS`; the same selection takes 0.1 s. A regression test pins the plan on the real
+  schema with id sets large enough that the cross-product plan cannot finish inside its budget.
+- `just spec-check` and CI's `spec-check` job pass again. The release gate's deferral marker in
+  an openspec change's `.openspec.yaml` is now `x-deferred:` (was `deferred:`): the OpenSpec
+  validator rejects keys it does not know, `--strict` turns that warning into a failure, and the
+  strict run covers active changes, so the job had been red since the key was added. OpenSpec's
+  `x-` prefix is reserved for tool-specific metadata; `OPENSPEC_VERSION` moves from 1.14.1 to
+  1.16.0, the first release that documents and honours it. The convention is now written down in
+  `docs/contributor-conventions.md`.
 
 - `session-maint sync-full` re-syncs a session whose transcript grew since the last sync. The old
   copier detected change by `sessions.content_hash`, which no exporter ever writes, so a re-export

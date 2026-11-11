@@ -552,7 +552,8 @@ def _yaml_block_params() -> list:
 #: Top-level keys that identify a fenced YAML block as something other than a
 #: studyloop config.yaml example: an Ansible playbook (name/hosts/tasks), an
 #: Obsidian note's frontmatter (type/id/created/tags), a GitHub workflow
-#: (on/jobs), an mkdocs config (site_name). A block is skipped ONLY when one of
+#: (on/jobs), an mkdocs config (site_name), an OpenSpec change's
+#: ``.openspec.yaml`` (x-deferred). A block is skipped ONLY when one of
 #: these is present. The earlier rule -- skip when no key overlaps a known key --
 #: let a block whose every key was misspelled pass silently (M0 council finding
 #: A5, openai.gpt-5.6-sol); now such a block fails with the unknown keys listed.
@@ -561,7 +562,20 @@ _NON_CONFIG_MARKER_KEYS: frozenset[str] = frozenset(
     # a published note's FRONTMATTER -- never in config.yaml. Its presence is the
     # clearest possible signal that a fenced yaml block is an example note rather
     # than an example config, which is exactly what this mechanism is for.
-    {"name", "tasks", "type", "id", "created", "on", "jobs", "site_name", "studyloop"}
+    # `x-deferred` is the OpenSpec release-gate deferral key (docs/contributor-
+    # conventions.md); config.yaml has no `x-` keys, so it cannot mask one.
+    {
+        "name",
+        "tasks",
+        "type",
+        "id",
+        "created",
+        "on",
+        "jobs",
+        "site_name",
+        "studyloop",
+        "x-deferred",
+    }
 )
 
 #: Keys that must ALWAYS be in the derived known-key set. The derivation reads
