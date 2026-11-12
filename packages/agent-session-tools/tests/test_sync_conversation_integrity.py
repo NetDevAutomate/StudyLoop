@@ -202,6 +202,8 @@ def test_local_backup_failure_blocks_import(operation, migrated_db, monkeypatch)
     from agent_session_tools import sync as sync_mod
 
     _, path = migrated_db
+    # A bare name reaches the legacy path only when a legacy endpoint owns it.
+    monkeypatch.setattr(sync_mod, "get_endpoints", lambda config: {"peer": {}})
     monkeypatch.setattr(
         sync_mod, "_resolve_remote", lambda *args: ("peer", "/remote.db")
     )
@@ -277,6 +279,8 @@ def test_schema_preflight_reports_old_remote_before_dump(migrated_db, monkeypatc
     from agent_session_tools import sync as sync_mod
 
     _, path = migrated_db
+    # A bare name reaches the legacy path only when a legacy endpoint owns it.
+    monkeypatch.setattr(sync_mod, "get_endpoints", lambda config: {"peer": {}})
     monkeypatch.setattr(
         sync_mod, "_resolve_remote", lambda *args: ("peer", "/remote.db")
     )

@@ -30,11 +30,51 @@ def test_actual_cli_refuses_protected_database_before_remote_resolution(
     protect(conn)
     monkeypatch.setattr(sync, "_resolve_remote", no_process)
     result = CliRunner().invoke(
-        sync.app, [operation, "unknown-peer", "--db", str(path)]
+        sync.app,
+        [operation, "fixture@192.0.2.1:/fictional/sessions.db", "--db", str(path)],
     )
     assert result.exit_code != 0
     assert isinstance(result.exception, RuntimeError)
     assert "No legacy fallback" in str(result.exception)
+
+
+@pytest.mark.parametrize("operation", ["push", "pull", "sync"])
+def test_bare_peer_name_without_memory_sync_never_reaches_legacy_path(
+    migrated_db, monkeypatch, operation
+):
+    """Regression: `session-sync push macmini` with no memory.sync configured.
+
+    A bare name selects the structured protocol. When memory.sync is absent
+    the old code fell through to the legacy guard, whose refusal blames a
+    remote path the learner never typed. It now names the missing config.
+    """
+    from agent_session_tools.replication.policy import ReplicaError
+
+    conn, path = migrated_db
+    protect(conn)
+    monkeypatch.setattr(sync, "_resolve_remote", no_process)
+    monkeypatch.setattr(sync.legacy_guard, "check_path", no_process)
+    result = CliRunner().invoke(sync.app, [operation, "macmini", "--db", str(path)])
+    assert result.exit_code != 0
+    assert isinstance(result.exception, ReplicaError), result.exception
+    text = str(result.exception)
+    assert "'macmini'" in text and "memory.sync" in text
+    assert "No legacy fallback" in text
+    assert not text.startswith(legacy.MESSAGE)
+
+
+def test_main_reports_the_bare_peer_refusal_without_a_traceback(
+    migrated_db, monkeypatch, capsys
+):
+    conn, path = migrated_db
+    protect(conn)
+    monkeypatch.setattr("sys.argv", ["session-sync", "push", "macmini"])
+    monkeypatch.setattr(sync, "_get_db_path", lambda: path)
+    with pytest.raises(SystemExit) as excinfo:
+        sync.main()
+    assert excinfo.value.code == 1
+    out = capsys.readouterr().out
+    assert "memory.sync" in out and "Protected rows found" not in out
 
 
 @pytest.mark.parametrize("method", ["dump", "import", "seed"])

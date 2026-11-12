@@ -25,6 +25,7 @@ from rich.table import Table
 from agent_session_tools.config_loader import (
     DEFAULT_REMOTE_DB,
     get_backup_dir,
+    get_config_file,
     get_db_path,
     get_endpoints,
     get_log_path,
@@ -1908,6 +1909,21 @@ def _structured(peer, db, tier, direction):
 
     peers = configured_peers()
     if peers is None:
+        # A bare name (no user@ and no :path) can only mean a peer. Without
+        # memory.sync it used to fall through to the legacy guard, whose
+        # refusal blames a remote path the learner never typed. A name that a
+        # legacy `hosts`/`endpoints` entry still owns keeps its old route.
+        if (
+            "@" not in peer
+            and ":" not in peer
+            and peer not in get_endpoints(_get_config())
+        ):
+            raise ReplicaError(
+                f"'{peer}' is not a configured memory peer: memory.sync is not "
+                f"configured in {get_config_file()}. A bare host name selects the "
+                "structured replication protocol, which needs memory.sync.node_id "
+                f"and a memory.sync.peers.{peer} grant. No legacy fallback is allowed."
+            )
         return False
     if peer not in peers:
         raise ReplicaError(
