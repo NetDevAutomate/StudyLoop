@@ -461,3 +461,52 @@ It should log in without a password prompt or host-key warning and then exit, be
 command refuses anything but the replica request. A `Permission denied` or `Host key verification
 failed` points at the key or the known-hosts entry instead. [Memory peers and the host
 inventory](setup-guide.md#memory-peers-and-the-host-inventory) describes the peer configuration.
+
+## `session-sync` Lists Sessions Left Untouched On Both Sides
+
+After the result, `session-sync push`, `pull` or `sync` with a memory peer can add:
+
+```text
+9 session(s) left untouched on both sides: each exists on both machines and the receiver's copy
+holds information the sender's lacks. ...
+  pull personal: 9 refused
+    kiro_bdc63cdc-… (Divergent sessions identity)
+    kiro_40c29ca2-… (Existing session ownership differs; remote labels cannot reclassify it)
+    codex_rollout-2026-08-03T12-04-28-… (Divergent messages identity)
+```
+
+The transfer committed everything else. A refused session, its messages and its other native
+rows were not changed on either machine, and the receiver does not record it as shared
+knowledge, so the next transfer judges it again from scratch. Only the receiver knows which
+identities it refused: when this machine received (a `pull`, or the pull half of `sync`) they are
+listed; when the peer received (a `push`) only the count travels back. While nothing changes on
+either side, the `unchanged` entry keeps the count (`refused_sessions`), so an unresolved
+session is never reported as converged.
+
+Why a row is refused:
+
+- **`Divergent sessions identity`**: the two copies differ and the receiver's is not an
+  information subset of the sender's. A copy that an earlier legacy SQL sync made (empty
+  `metadata`, no `import_fingerprint`, the default `session_type`, messages without `seq`) is a
+  subset of the machine's own re-import and is adopted, so a run in the other direction
+  usually clears most of these: the machine that holds the richer row sends it. A session still
+  listed after `session-sync sync <peer>` is a genuine fork: the same id under two project
+  directories, or each side holding messages the other lacks. Decide which copy to keep and
+  delete the other by hand (`session-maint delete`), then sync again.
+- **`Divergent messages identity`**: a message with the same id has different text or role on
+  the two machines. Transcript text is never merged automatically. This happens when a newer
+  exporter renders the same transcript differently (escape sequences, renumbered positions);
+  keep the copy from the machine that holds the original transcript.
+- **`Existing session ownership differs; remote labels cannot reclassify it`**: this machine
+  holds the session classified in another scope, or unclassified under a project directory no
+  configured root covers. A peer never relabels a session this machine has classified. An
+  unclassified copy whose `project_path` is not absolute (old Claude Code subagent exports
+  stored the dash-encoded project directory) cannot match any root, so when the sender's copy
+  is a superset it takes the sender's classification; that assignment is stored as `explicit`
+  with a `context_scope_audit` row whose actor is `peer:<name>`. An unclassified copy with an
+  absolute path stays refused: add a root that covers it, or move it, then run
+  `session-context policy apply` and sync again.
+
+A refused session whose incoming rows are cited by assertions, owned observations or learner
+records still refuses the whole content phase, as before; its dependency graph is not unwound
+per identity.

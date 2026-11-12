@@ -55,6 +55,9 @@ class Endpoint:
         self.incoming: Incoming | None = None
         self.outgoing_id = None
         self.incoming_id = None
+        #: Identities this replica refused per row in its last content commit.
+        #: Local output only; the wire carries their count in the receipt.
+        self.refused: list = []
 
     def close(self):
         for stream in (self.outgoing, self.incoming):
@@ -449,9 +452,15 @@ class Endpoint:
 
     def _stream_commit(self, offer_id):
         incoming = self._check_incoming(offer_id)
+        self.refused = []
         try:
             return ledger.receive_content(
-                self.path, self.config, self.peer, offer_id, incoming.snapshot()
+                self.path,
+                self.config,
+                self.peer,
+                offer_id,
+                incoming.snapshot(),
+                refused=self.refused,
             )
         finally:
             incoming.close()
@@ -480,7 +489,12 @@ class Endpoint:
                 and {k: v for k, v in old_receiver.items() if k != "state"}
                 == {k: v for k, v in receiver.items() if k != "state"}
             )
-            return {"unchanged": matched}
+            # Rows the receiver refused last time are still unresolved while
+            # neither side changed; report them rather than hide them.
+            return {
+                "unchanged": matched,
+                "refused_sessions": receipt.get("refused_sessions", 0),
+            }
 
     def _confirm_unchanged(self, plan, scope):
         from .policy import check_plan
@@ -506,8 +520,9 @@ class Endpoint:
         return ledger.release_content(self.path, self.config, self.peer, offer)
 
     def _receive(self, offer_id, snapshot):
+        self.refused = []
         return ledger.receive_content(
-            self.path, self.config, self.peer, offer_id, snapshot
+            self.path, self.config, self.peer, offer_id, snapshot, refused=self.refused
         )
 
     def _ack_content(self, receipt):

@@ -135,9 +135,16 @@ def synchronize(local, remote, *, direction):
         )
         for scope in allowed:
             plan = negotiate(sender.call("hello", {}), receiver.call("hello", {}))
-            if sender.call("unchanged", {"plan": plan, "scope": scope})["unchanged"]:
+            same = sender.call("unchanged", {"plan": plan, "scope": scope})
+            if same["unchanged"]:
                 receiver.call("confirm_unchanged", {"plan": plan, "scope": scope})
-                unchanged.append({"direction": label, "scope": scope})
+                unchanged.append(
+                    {
+                        "direction": label,
+                        "scope": scope,
+                        "refused_sessions": same.get("refused_sessions", 0),
+                    }
+                )
                 continue
             prepared = sender.call("prepare_transfer", {"plan": plan, "scope": scope})
             if (
@@ -161,16 +168,20 @@ def synchronize(local, remote, *, direction):
                     "receive", {"offer_id": offer["id"], "snapshot": body}
                 )
             sender.call("ack_content", {"receipt": receipt})
-            transfers.append(
-                {
-                    "direction": label,
-                    "scope": scope,
-                    "offer_id": offer["id"],
-                    "committed": True,
-                    "mode": prepared["mode"],
-                    "retained_local_rows": receipt.get("retained_local_rows", 0),
-                }
-            )
+            transfer = {
+                "direction": label,
+                "scope": scope,
+                "offer_id": offer["id"],
+                "committed": True,
+                "mode": prepared["mode"],
+                "retained_local_rows": receipt.get("retained_local_rows", 0),
+                "refused_sessions": receipt.get("refused_sessions", 0),
+            }
+            if receiver is local and isinstance(receiver, Endpoint):
+                # Only the receiver lists what it refused; a remote receiver's
+                # identities never travel back over the connection.
+                transfer["refused"] = list(receiver.refused)
+            transfers.append(transfer)
     local.call("finish", {})
     remote.call("finish", {})
     return {

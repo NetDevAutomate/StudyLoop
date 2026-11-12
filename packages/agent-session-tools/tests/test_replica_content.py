@@ -955,3 +955,267 @@ def test_native_rendering_link_survives_transfer_with_its_binding(replicas, corr
         assert dest["conn"].execute(
             "SELECT rendered_body_sha256 FROM context_native_message_sources"
         ).fetchone()[0] == _hash("Observed fixture result")
+
+
+def _share_root(replicas):
+    """B also roots A's personal directory, as the extra roots did on both Macs."""
+    b = replicas["b"]
+    b["config"]["memory"]["projects"]["p"]["roots"].append(
+        replicas["a"]["config"]["memory"]["projects"]["p"]["roots"][0]
+    )
+    apply_policy(
+        b["conn"], ScopePolicy.from_config(b["config"]), actor="fixture", dry_run=False
+    )
+
+
+def _session_rows(conn, sid):
+    conn.rollback()
+    session = dict(conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone())
+    messages = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM messages WHERE session_id=? ORDER BY id", (sid,)
+        )
+    ]
+    return session, messages
+
+
+def legacy_copies(replicas):
+    """A re-imported two native sessions; B holds the legacy SQL copies.
+
+    ``copy`` is the same session: B's row has empty metadata, no import
+    fingerprint, the default session type and a message with no seq/model.
+    ``fork`` diverged: B's copy sits under another project directory and holds
+    a message A never saw.
+    """
+    a, b = replicas["a"], replicas["b"]
+    root = a["config"]["memory"]["projects"]["p"]["roots"][0]
+    kiro = json.dumps({"source_path": "/home/a/.kiro/copy.jsonl", "fingerprint": "k2"})
+    for conn, path, meta, fingerprint, kind in (
+        (a["conn"], root + "/pdf_by_chapters", kiro, "kiro-v2:1", "study"),
+        (b["conn"], root + "/notebooklm_pdf_by_chapters", "{}", None, "work"),
+    ):
+        conn.execute(
+            "INSERT INTO sessions(id,source,project_path,metadata,import_fingerprint,session_type,created_at,updated_at)"
+            " VALUES ('copy','kiro_cli',?,?,?,?,'2026-10-01T10:00:00','2026-10-01T11:00:00')",
+            (root + "/tool", meta, fingerprint, kind),
+        )
+        conn.execute(
+            "INSERT INTO sessions(id,source,project_path,metadata,import_fingerprint,session_type,created_at,updated_at)"
+            " VALUES ('fork','kiro_cli',?,?,?,?,'2026-10-01T13:50:00','2026-10-01T15:51:00')",
+            (path, meta, fingerprint, kind),
+        )
+    a["conn"].executemany(
+        "INSERT INTO messages(id,session_id,role,content,model,timestamp,metadata,seq) VALUES (?,?,?,?,?,?,?,?)",
+        [
+            (
+                "copy-1",
+                "copy",
+                "user",
+                "LEGACY_SHARED",
+                "claude",
+                "2026-10-01T10:00:01.5",
+                '{"channel":"chat"}',
+                1,
+            ),
+            (
+                "copy-2",
+                "copy",
+                "assistant",
+                "SENDER_ONLY",
+                "claude",
+                "2026-10-01T10:00:02.5",
+                '{"channel":"chat"}',
+                2,
+            ),
+            ("fork-1", "fork", "user", "FORK_SENDER", None, None, "{}", 1),
+        ],
+    )
+    b["conn"].executemany(
+        "INSERT INTO messages(id,session_id,role,content,model,timestamp,metadata,seq) VALUES (?,?,?,?,?,?,?,?)",
+        [
+            (
+                "copy-1",
+                "copy",
+                "user",
+                "LEGACY_SHARED",
+                None,
+                "2026-10-01T10:00:01",
+                "{}",
+                None,
+            ),
+            ("copy-3", "copy", "assistant", "RECEIVER_ONLY", None, None, "{}", None),
+            ("fork-2", "fork", "user", "FORK_RECEIVER", None, None, "{}", 1),
+        ],
+    )
+    for item in (a, b):
+        item["conn"].commit()
+    _share_root(replicas)
+    apply_policy(
+        a["conn"], ScopePolicy.from_config(a["config"]), actor="fixture", dry_run=False
+    )
+
+
+def test_legacy_copy_subset_advances_and_the_fork_is_refused_per_row(replicas):
+    """Issue 0003: 211 of 212 rows were legacy subsets; one fork aborted them all."""
+    legacy_copies(replicas)
+    a, b = replicas["a"], replicas["b"]
+    fork_before = _session_rows(b["conn"], "fork")
+    result = apply_content(b["path"], b["config"], snapshot(replicas))
+    assert result["content_phase_committed"] is True
+    assert result["refused_sessions"] == 1
+    assert result["refused"] == [
+        {"id": "fork", "table": "sessions", "reason": "Divergent sessions identity"}
+    ]
+    session, messages = _session_rows(b["conn"], "copy")
+    assert session == _session_rows(a["conn"], "copy")[0]
+    by_id = {m["id"]: m for m in messages}
+    # The shared message takes the sender's export as one coherent record.
+    assert by_id["copy-1"] == _session_rows(a["conn"], "copy")[1][0]
+    assert by_id["copy-2"]["content"] == "SENDER_ONLY"
+    # Nothing the receiver alone holds is discarded.
+    assert by_id["copy-3"]["content"] == "RECEIVER_ONLY"
+    # The fork is untouched: row and messages.
+    assert _session_rows(b["conn"], "fork") == fork_before
+    assert not b["conn"].execute("SELECT 1 FROM messages WHERE id='fork-1'").fetchone()
+
+
+def test_divergent_message_text_refuses_its_session_not_the_batch(replicas):
+    legacy_copies(replicas)
+    b = replicas["b"]
+    b["conn"].execute("UPDATE messages SET content='EDITED_LOCALLY' WHERE id='copy-1'")
+    b["conn"].commit()
+    before = _session_rows(b["conn"], "copy")
+    result = apply_content(b["path"], b["config"], snapshot(replicas))
+    assert result["refused_sessions"] == 2
+    assert {r["id"]: r["reason"] for r in result["refused"]} == {
+        "copy": "Divergent messages identity",
+        "fork": "Divergent sessions identity",
+    }
+    assert _session_rows(b["conn"], "copy") == before
+    assert not b["conn"].execute("SELECT 1 FROM messages WHERE id='copy-2'").fetchone()
+
+
+def test_classified_session_is_never_relabelled_and_is_refused_per_row(replicas):
+    legacy_copies(replicas)
+    b = replicas["b"]
+    b["conn"].execute(
+        "INSERT INTO context_session_projects(session_id,project_id,assignment_kind)"
+        " VALUES ('copy','w','explicit') ON CONFLICT(session_id) DO UPDATE SET project_id='w',assignment_kind='explicit'"
+    )
+    b["conn"].commit()
+    before = _session_rows(b["conn"], "copy")
+    result = apply_content(b["path"], b["config"], snapshot(replicas))
+    assert result["refused_sessions"] == 2
+    assert [r["id"] for r in result["refused"]] == ["copy", "fork"]
+    assert "cannot reclassify" in result["refused"][0]["reason"]
+    assert _session_rows(b["conn"], "copy") == before
+    assert (
+        b["conn"]
+        .execute(
+            "SELECT project_id FROM context_session_projects WHERE session_id='copy'"
+        )
+        .fetchone()[0]
+        == "w"
+    )
+
+
+def relative_copy(replicas, path):
+    """Issue 0004: B holds an unclassified legacy copy under a path no root matches."""
+    a, b = replicas["a"], replicas["b"]
+    root = a["config"]["memory"]["projects"]["p"]["roots"][0]
+    a["conn"].execute(
+        "INSERT INTO sessions(id,source,project_path,metadata,import_fingerprint) VALUES "
+        "('agent-1','claude_code',?,?,'claude:1')",
+        (root + "/iot", json.dumps({"encoded_project_path": "-tmp-a-personal-iot"})),
+    )
+    a["conn"].execute(
+        "INSERT INTO messages(id,session_id,role,content,seq) VALUES ('agent-1-m1','agent-1','user','SUBAGENT_SHARED',1)"
+    )
+    b["conn"].execute(
+        "INSERT INTO sessions(id,source,project_path,metadata) VALUES ('agent-1','claude_code',?,'{}')",
+        (path,),
+    )
+    b["conn"].executemany(
+        "INSERT INTO messages(id,session_id,role,content) VALUES (?,'agent-1',?,?)",
+        [
+            ("agent-1-m1", "user", "SUBAGENT_SHARED"),
+            ("agent-1-m2", "assistant", "RECEIVER_ONLY_SUBAGENT"),
+        ],
+    )
+    for item in (a, b):
+        item["conn"].commit()
+        apply_policy(
+            item["conn"],
+            ScopePolicy.from_config(item["config"]),
+            actor="fixture",
+            dry_run=False,
+        )
+    assert (
+        not b["conn"]
+        .execute("SELECT 1 FROM context_session_projects WHERE session_id='agent-1'")
+        .fetchone()
+    )
+
+
+def test_never_classified_relative_path_copy_adopts_the_senders_classification(
+    replicas,
+):
+    relative_copy(replicas, "-tmp-a-personal-iot/parent-id/subagents")
+    a, b = replicas["a"], replicas["b"]
+    result = apply_content(b["path"], b["config"], snapshot(replicas))
+    assert result["refused_sessions"] == 0
+    session, messages = _session_rows(b["conn"], "agent-1")
+    assert session == _session_rows(a["conn"], "agent-1")[0]
+    assert [m["content"] for m in messages] == [
+        "SUBAGENT_SHARED",
+        "RECEIVER_ONLY_SUBAGENT",
+    ]
+    assert tuple(
+        b["conn"]
+        .execute(
+            "SELECT project_id,assignment_kind FROM context_session_projects WHERE session_id='agent-1'"
+        )
+        .fetchone()
+    ) == ("p", "explicit")
+    audit = (
+        b["conn"]
+        .execute(
+            "SELECT action,before_json,after_json,actor FROM context_scope_audit WHERE subject_id='agent-1'"
+        )
+        .fetchall()
+    )
+    assert [tuple(r) for r in audit] == [
+        ("session", "null", '["p", "explicit"]', "peer:a")
+    ]
+
+
+def test_never_classified_absolute_path_outside_every_root_is_refused(replicas):
+    relative_copy(replicas, "/home/b/tmp/archive/iot")
+    b = replicas["b"]
+    before = _session_rows(b["conn"], "agent-1")
+    result = apply_content(b["path"], b["config"], snapshot(replicas))
+    assert result["refused_sessions"] == 1
+    assert "cannot reclassify" in result["refused"][0]["reason"]
+    assert _session_rows(b["conn"], "agent-1") == before
+    assert (
+        not b["conn"]
+        .execute("SELECT 1 FROM context_session_projects WHERE session_id='agent-1'")
+        .fetchone()
+    )
+    assert (
+        not b["conn"]
+        .execute("SELECT 1 FROM context_scope_audit WHERE subject_id='agent-1'")
+        .fetchone()
+    )
+
+
+def test_relative_path_copy_with_its_own_information_is_not_adopted(replicas):
+    relative_copy(replicas, "-tmp-a-personal-iot/parent-id/subagents")
+    b = replicas["b"]
+    b["conn"].execute("UPDATE sessions SET git_branch='main' WHERE id='agent-1'")
+    b["conn"].commit()
+    before = _session_rows(b["conn"], "agent-1")
+    result = apply_content(b["path"], b["config"], snapshot(replicas))
+    assert result["refused_sessions"] == 1
+    assert _session_rows(b["conn"], "agent-1") == before

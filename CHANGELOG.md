@@ -228,6 +228,28 @@ experience may change before `1.0.0`.
   1623 MB to 400 MB, the weights become a file mapping that every copy shares, and the
   embeddings are numerically identical (cosine 1.0). Bulk embedding in `session-maint embed`
   still uses the GPU where there is one.
+- `session-sync push` and `pull` between two machines that an earlier legacy SQL sync had already
+  copied sessions between no longer fail as a whole. The push was refused at commit
+  (`Divergent sessions identity`, 212 of 284 shared sessions differed only in exporter-derived
+  columns) and the pull at acceptance (`Offer is unavailable in the configured boundary`, 45 Claude
+  Code subagent copies stored under a dash-encoded, non-absolute `project_path` no root can match).
+  Merge rule, decided with the owner and recorded in `docs/issues/0003` and `0004`: a receiver's
+  `sessions` row advances to the incoming one only when it is an information subset of it (same
+  id, source and `project_path`; every receiver value NULL, the column default or equal; every
+  receiver `metadata` key present with an equal value, except the exporter cache key
+  `fingerprint`), and a shared message advances only when its id, session, role and text are
+  identical (the sender's `seq`/`model`/`timestamp`/`metadata` are taken as one export). No
+  timestamp and no claim by the sender decides anything; nothing only the receiver holds is
+  discarded, and a shared three-way basis still takes precedence. A session this machine has never
+  classified, whose `project_path` is not absolute and whose copy passes the same subset test,
+  adopts the sender's classification as an `explicit` assignment with a `context_scope_audit` row
+  (`peer:<name>`); `allowed_scopes` and the refusal of already-classified sessions are unchanged.
+  Refusal is now per session with a count: the refused session, its messages and native rows stay
+  untouched on both sides while the rest of the transfer commits; the receipt (contract v4) carries
+  `refused_sessions`, the receiver lists the identities in its own output only, and the
+  `unchanged` entry repeats the count while nothing changes. The two genuine forks found
+  (`pdf_by_chapters`/`notebooklm_pdf_by_chapters`, `tmp/archive/ubunutu`) and seven sessions whose
+  message text a newer exporter rendered differently are listed for a hand decision.
 - When a memory peer hangs up before answering, `session-sync push`, `pull` and `sync` no longer
   stop at "Replica connection ended before a complete response". The error names the peer and the
   address it reached, and lists what to check on that machine: a StudyLoop version with the

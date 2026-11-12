@@ -129,7 +129,9 @@ def test_two_process_scoped_transfer_and_unchanged_retry(replicas):
     assert count(replicas["a"], "b_STAGE38_PERSONAL") == 0
     repeated = exchange(replicas, "push")
     assert repeated["transfers"] == []
-    assert repeated["unchanged"] == [{"direction": "push", "scope": "personal"}]
+    assert repeated["unchanged"] == [
+        {"direction": "push", "scope": "personal", "refused_sessions": 0}
+    ]
     result = exchange(replicas, "pull")
     assert result["transfers"][0]["direction"] == "pull"
     assert count(replicas["a"], "b_STAGE38_PERSONAL") == 1
@@ -1034,7 +1036,8 @@ def test_disjoint_native_header_changes_converge_in_one_bidirectional_run(replic
     assert count(a, "b_STAGE38_WORK") == 0 and count(b, "a_STAGE38_WORK") == 0
 
 
-def test_competing_native_header_updates_roll_back_whole_incoming_projection(replicas):
+def _competing_headers(replicas):
+    """Both sides edited one header after a shared basis; A also adds a fresh session."""
     exchange(replicas, "sync")
     a, b = replicas["a"], replicas["b"]
     sid = "codex_rollout-a-personal"
@@ -1045,22 +1048,75 @@ def test_competing_native_header_updates_roll_back_whole_incoming_projection(rep
             "INSERT INTO messages(id,session_id,role,content) VALUES ('later-row',?,'user','DO_NOT_PARTIALLY_COMMIT')",
             (sid,),
         )
+        conn.execute(
+            "INSERT INTO sessions(id,source,project_path) VALUES ('fresh','codex',?)",
+            (a["config"]["memory"]["projects"]["personal"]["roots"][0],),
+        )
+        conn.execute(
+            "INSERT INTO messages(id,session_id,role,content) VALUES ('fresh-row','fresh','user','COMMITS_ANYWAY')"
+        )
         conn.commit()
+        apply_policy(
+            conn, ScopePolicy.from_config(a["config"]), actor="fixture", dry_run=False
+        )
+    return sid, left, right
+
+
+def test_competing_native_header_updates_refuse_that_session_and_commit_the_rest(
+    replicas,
+):
+    """Issues 0003/0004: one unresolved row no longer aborts the whole transfer."""
+    a, b = replicas["a"], replicas["b"]
+    sid, left, right = _competing_headers(replicas)
     with closing(sqlite3.connect(b["db"])) as conn:
         bases = conn.execute(
             "SELECT count(*) FROM context_replica_basis_sets"
         ).fetchone()[0]
-    with pytest.raises(ReplicaError):
-        exchange(replicas, "push")
+    result = exchange(replicas, "push")
+    (transfer,) = result["transfers"]
+    assert transfer["committed"] and transfer["refused_sessions"] == 1
+    # The remote receiver reports a count; identities stay in its own output.
+    assert "refused" not in transfer
     assert _header(a, sid) == left and _header(b, sid) == right
     assert count(b, "DO_NOT_PARTIALLY_COMMIT") == 0
+    assert count(b, "COMMITS_ANYWAY") == 1
     with closing(sqlite3.connect(b["db"])) as conn:
         assert (
             conn.execute("SELECT count(*) FROM context_replica_basis_sets").fetchone()[
                 0
             ]
-            == bases
+            == bases + 1
         )
+        # The refused row is not claimed as shared knowledge for the next sync.
+        from agent_session_tools.replication.reconcile import row_binding
+
+        key = row_binding("sessions", {"id": sid})[0]
+        assert (
+            conn.execute(
+                "SELECT count(*) FROM context_replica_row_bases WHERE offer_id=? AND direction='in' AND key_sha256=?",
+                (transfer["offer_id"], key),
+            ).fetchone()[0]
+            == 0
+        )
+    # Nothing changed on either side: the refusal is still reported, not hidden.
+    assert exchange(replicas, "push")["unchanged"] == [
+        {"direction": "push", "scope": "personal", "refused_sessions": 1}
+    ]
+    assert _header(b, sid) == right
+
+
+def test_local_receiver_lists_refused_identities_on_pull(replicas):
+    a, b = replicas["a"], replicas["b"]
+    sid, left, right = _competing_headers(replicas)
+    with closing(local(b)) as receiver, closing(process(a)) as sender:
+        result = coordinator.synchronize(receiver, sender, direction="pull")
+    (transfer,) = result["transfers"]
+    assert transfer["refused_sessions"] == 1
+    assert transfer["refused"] == [
+        {"id": sid, "table": "sessions", "reason": "Divergent sessions identity"}
+    ]
+    assert _header(a, sid) == left and _header(b, sid) == right
+    assert count(b, "COMMITS_ANYWAY") == 1
 
 
 def test_schema47_migration_rollback_and_retry_preserve_captured_rows(

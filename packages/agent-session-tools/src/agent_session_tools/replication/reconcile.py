@@ -2,14 +2,97 @@
 
 Only native projection metadata opts into fast-forward. Evidence/interpretations
 remain immutable; unknown bases and competing edits remain explicit conflicts.
+
+One rule has no basis: a legacy SQL copy. Before the structured protocol, the
+SQL sync copied ``sessions`` and ``messages`` rows between machines, so the
+first structured contact finds the same native session on both sides with no
+shared basis and exporter-derived differences (``metadata`` keys, an
+``import_fingerprint``, message ``seq``/``model``/``timestamp``). Such a
+receiver row advances only when it is an information subset of the incoming
+row (``legacy_subset``): no timestamp and no claim by the sender decides it,
+and nothing only the receiver holds is discarded.
 """
 
+import json
+from pathlib import Path
 import re
 
 from ..context.store import _hash, _json
 from .policy import ReplicaError
 
 MUTABLE = ("sessions", "messages")
+#: Column defaults a legacy copy may carry in place of the sender's value.
+DEFAULTS = {"sessions": {"session_type": "work"}}
+#: The exporter's own cache key, rewritten by every exporter version. Issue
+#: 0003: 32 codex rows differed only in its format, the new value embedding
+#: the old one.
+CACHE_KEYS = {"sessions": ("fingerprint",)}
+
+
+def _object(value):
+    if value is None:
+        return {}
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def unclassifiable_path(value):
+    """A non-absolute ``project_path`` no root can ever match (``project_for_path``).
+
+    Old Claude Code subagent exports stored the dash-encoded project directory
+    followed by the parent session id (issue 0004).
+    """
+    return isinstance(value, str) and bool(value) and not Path(value).is_absolute()
+
+
+def legacy_subset(table, local, incoming, *, relaxed_path=False):
+    """Is the receiver's row an information subset of the incoming row?
+
+    ``sessions``: same ``id`` and ``source``; ``project_path`` equal, or (with
+    ``relaxed_path``) the receiver's is not absolute, which no root can ever
+    classify; every other receiver value NULL, the column default, or equal;
+    every receiver ``metadata`` key present in the incoming metadata with an
+    equal value, except the exporter cache key. ``messages``: the same
+    ``(id, session_id, role, content)``; the sender's other columns are one
+    coherent export of that same text.
+    """
+    if table == "messages":
+        return all(
+            local.get(key) == incoming.get(key)
+            for key in ("id", "session_id", "role", "content")
+        )
+    if table != "sessions":
+        return False
+    if any(local.get(key) != incoming.get(key) for key in ("id", "source")):
+        return False
+    path = local.get("project_path")
+    if path != incoming.get("project_path") and not (
+        relaxed_path and unclassifiable_path(path)
+    ):
+        return False
+    defaults = DEFAULTS.get(table, {})
+    for key, value in local.items():
+        if key in ("id", "source", "project_path") or value is None:
+            continue
+        if key == "metadata":
+            mine, theirs = _object(value), _object(incoming.get(key))
+            if mine is None or theirs is None:
+                return False
+            ignored = CACHE_KEYS.get(table, ())
+            if any(
+                name not in ignored and (name not in theirs or theirs[name] != item)
+                for name, item in mine.items()
+            ):
+                return False
+            continue
+        if value != incoming.get(key) and not (
+            key in defaults and value == defaults[key]
+        ):
+            return False
+    return True
 
 
 def decide(base, local, incoming):
@@ -50,12 +133,15 @@ def choose_basis(conn, peer, scope):
     return {"offer_id": row[0], "sender": json.loads(row[2])["plan"]["sender"]["node"]}
 
 
-def record_basis(conn, offer_id, direction, tables):
+def record_basis(conn, offer_id, direction, tables, *, refused=frozenset()):
     """Persist a complete wire-version manifest with its offer/merged receipt.
 
     An inbound kept-local row can retain an already established old basis. This
     table records reconciliation knowledge, not a claim that this peer authored
     or committed the current local row. No source bodies are retained here.
+    ``refused`` names sessions the receiver left untouched: neither they nor
+    their messages become shared knowledge, so the next transfer judges them
+    again from no basis.
     """
     if not conn.in_transaction or direction not in ("in", "out"):
         raise ReplicaError("Basis recording requires an offer transaction")
@@ -66,7 +152,10 @@ def record_basis(conn, offer_id, direction, tables):
         return
     count = 0
     for table in MUTABLE:
+        owner = "id" if table == "sessions" else "session_id"
         for row in tables[table]:
+            if row[owner] in refused:
+                continue
             key, binding = row_binding(table, row)
             conn.execute(
                 "INSERT INTO context_replica_row_bases VALUES (?,?,?,?,?)",
@@ -84,6 +173,9 @@ class Reconciler:
         self.conn, self.peer = conn, peer
         self.basis, self.direction = None, None
         self.kept_local = 0
+        #: ``(table, id)`` rows the content phase decided to adopt before writing
+        #: (a never-classified legacy copy taking the sender's classification).
+        self.adopted = set()
         if basis is None:
             return
         if (
@@ -121,8 +213,17 @@ class Reconciler:
         self.basis, self.direction = basis["offer_id"], direction
 
     def action(self, table, local, incoming):
+        action = self.decision(table, local, incoming)
+        if action == "keep_local":
+            self.kept_local += 1
+        return action
+
+    def decision(self, table, local, incoming):
+        """The merge decision without side effects; ``action`` counts it."""
         if table not in MUTABLE:
             return "conflict"
+        if (table, incoming.get("id")) in self.adopted:
+            return "advance"
         # Positional native IDs must not overwrite historical conversation text.
         # Native exporters already issue revision IDs for changed role/content.
         fixed = (
@@ -142,6 +243,11 @@ class Reconciler:
             ).fetchone()
             base = row[0] if row else None
         action = decide(base, old, new)
-        if action == "keep_local":
-            self.kept_local += 1
+        if (
+            action == "conflict"
+            and base is None
+            and legacy_subset(table, local, incoming)
+        ):
+            # First structured contact with a legacy SQL copy of the same row.
+            return "advance"
         return action

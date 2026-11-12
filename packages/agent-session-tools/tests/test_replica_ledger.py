@@ -260,6 +260,42 @@ def test_offer_cannot_register_an_existing_excluded_identity(pair):
     assert list(b["conn"].iterdump()) == before
 
 
+def test_never_classified_existing_session_does_not_block_acceptance(pair):
+    """Issue 0004: a legacy copy no root can classify must reach the content phase.
+
+    Its fate (adopt or refuse per row) is decided there, against the body. An
+    existing session that IS classified in another scope still refuses the offer.
+    """
+    b = pair["b"]
+    b["conn"].execute(
+        "INSERT INTO sessions(id,source,project_path) VALUES "
+        "('codex_rollout-personal','codex','-tmp-a-personal/parent/subagents')"
+    )
+    b["conn"].commit()
+    apply_policy(
+        b["conn"], ScopePolicy.from_config(b["config"]), actor="fixture", dry_run=False
+    )
+    assert (
+        not b["conn"]
+        .execute(
+            "SELECT 1 FROM context_session_projects WHERE session_id='codex_rollout-personal'"
+        )
+        .fetchone()
+    )
+    value = offer(pair)
+    assert (
+        ledger.accept_offer(b["path"], b["config"], "a", value)["status"] == "accepted"
+    )
+    b["conn"].execute(
+        "INSERT INTO context_session_projects(session_id,project_id,assignment_kind)"
+        " VALUES ('codex_rollout-personal','w','explicit')"
+    )
+    b["conn"].commit()
+    value = offer(pair)
+    with pytest.raises(ReplicaError, match="unavailable"):
+        ledger.accept_offer(b["path"], b["config"], "a", value)
+
+
 def test_unrecorded_control_cannot_delete_a_local_object(pair):
     a, b = pair["a"], pair["b"]
     delivered(pair)

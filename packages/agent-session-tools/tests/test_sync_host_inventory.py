@@ -453,3 +453,38 @@ def test_endpoints_lists_inventory_addresses_and_user(cli, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "192.168.125.12" in result.output and "192.168.125.22" in result.output
     assert "ataylor" in result.output
+
+
+def test_refused_sessions_are_reported_after_the_result(cli, monkeypatch):
+    def run(peer, *, direction, db=None, user=None):
+        return {
+            "cleanup_pending": [],
+            "transfers": [
+                {
+                    "direction": "pull",
+                    "scope": "personal",
+                    "refused_sessions": 2,
+                    "refused": [
+                        {
+                            "id": "fork-a",
+                            "table": "sessions",
+                            "reason": "Divergent sessions identity",
+                        },
+                        {
+                            "id": "fork-b",
+                            "table": "sessions",
+                            "reason": "Divergent messages identity",
+                        },
+                    ],
+                },
+                {"direction": "push", "scope": "personal", "refused_sessions": 1},
+            ],
+        }
+
+    monkeypatch.setattr(coordinator, "run", run)
+    result = CliRunner().invoke(sync.app, ["sync", "macmini"])
+    assert result.exit_code == 0, result.output
+    assert "3 session(s) left untouched on both sides" in result.output
+    assert "fork-a (Divergent sessions identity)" in result.output
+    assert "pull personal: 2 refused" in result.output
+    assert "push personal: 1 refused" in result.output

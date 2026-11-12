@@ -194,7 +194,14 @@ def _retired(conn, objects):
 
 
 def _existing_scope(conn, policy, scope, objects):
-    """Reject excluded existing identities using SQL metadata, without reading bodies."""
+    """Reject excluded existing identities using SQL metadata, without reading bodies.
+
+    An existing session that this replica has never classified (no
+    ``context_session_projects`` row) is not excluded here: it has no scope of
+    its own to protect, and the content phase decides per row whether it is a
+    legacy copy that adopts the sender's classification or stays untouched
+    (issue 0004). A session classified in another scope still refuses the offer.
+    """
     _select(conn, policy, Scope(scope))
     conn.execute(
         "CREATE TEMP TABLE offered_objects(kind TEXT,id TEXT,PRIMARY KEY(kind,id))"
@@ -204,9 +211,14 @@ def _existing_scope(conn, policy, scope, objects):
         [(r["kind"], r["object_id"]) for r in objects],
     )
     for kind, (table, selected) in OBJECTS.items():
+        classified = (
+            " AND EXISTS (SELECT 1 FROM context_session_projects sp WHERE sp.session_id=r.id)"
+            if kind == "session"
+            else ""
+        )
         if conn.execute(
             f"SELECT 1 FROM offered_objects o JOIN {table} r ON r.id=o.id "
-            f"WHERE o.kind=? AND r.id NOT IN (SELECT id FROM replica_{selected}) LIMIT 1",
+            f"WHERE o.kind=? AND r.id NOT IN (SELECT id FROM replica_{selected}){classified} LIMIT 1",
             (kind,),
         ).fetchone():
             raise ReplicaError("Offer is unavailable in the configured boundary")
@@ -421,8 +433,13 @@ def _release_content(path, config, peer_name, offer, factory):
     return result
 
 
-def receive_content(path, config, peer_name, offer_id, snapshot):
-    """Commit bodies and their receipt together; retrying a lost receipt is idempotent."""
+def receive_content(path, config, peer_name, offer_id, snapshot, *, refused=None):
+    """Commit bodies and their receipt together; retrying a lost receipt is idempotent.
+
+    ``refused``, when a list, collects the identities this receiver left
+    untouched. They are for the receiver's own output only; the receipt carries
+    their count.
+    """
     with _write(path) as conn:
         policy, _ = _peer(conn, config, peer_name)
         row = conn.execute(
@@ -476,10 +493,18 @@ def receive_content(path, config, peer_name, offer_id, snapshot):
         check_regrant_coverage(conn, peer_name, offer, released)
         from .reconcile import record_basis
 
-        record_basis(conn, offer_id, "in", snapshot["tables"])
+        record_basis(
+            conn,
+            offer_id,
+            "in",
+            snapshot["tables"],
+            refused=frozenset(r["id"] for r in applied["refused"]),
+        )
+        if refused is not None:
+            refused.extend(applied["refused"])
         receipt = _seal(
             {
-                "contract": "session-replica-content-receipt/v3",
+                "contract": "session-replica-content-receipt/v4",
                 "offer_id": offer_id,
                 "receiver": policy.node,
                 "instance": state(conn)["instance"],
@@ -487,6 +512,7 @@ def receive_content(path, config, peer_name, offer_id, snapshot):
                 "committed": True,
                 "committed_state": state(conn),
                 "retained_local_rows": applied["retained_local_rows"],
+                "refused_sessions": applied["refused_sessions"],
             }
         )
         conn.execute(
@@ -497,30 +523,23 @@ def receive_content(path, config, peer_name, offer_id, snapshot):
 
 
 def acknowledge_content(path, config, peer_name, receipt):
-    merged = (
-        isinstance(receipt, dict)
-        and receipt.get("contract") == "session-replica-content-receipt/v3"
-    )
-    modern = merged or (
-        isinstance(receipt, dict)
-        and receipt.get("contract") == "session-replica-content-receipt/v2"
-    )
+    contract = receipt.get("contract") if isinstance(receipt, dict) else None
+    # v4 adds the per-identity refusal count; v3 added the kept-local count;
+    # v2 added the committed state. Older receipts stay acknowledgeable.
+    partial = contract == "session-replica-content-receipt/v4"
+    merged = partial or contract == "session-replica-content-receipt/v3"
+    modern = merged or contract == "session-replica-content-receipt/v2"
     _checked(
         receipt,
-        "session-replica-content-receipt/v3"
-        if merged
-        else "session-replica-content-receipt/v2"
-        if modern
-        else "session-replica-content-receipt/v1",
+        contract if modern else "session-replica-content-receipt/v1",
         {"offer_id", "receiver", "instance", "snapshot_sha256", "committed"}
         | ({"committed_state"} if modern else set())
-        | ({"retained_local_rows"} if merged else set()),
+        | ({"retained_local_rows"} if merged else set())
+        | ({"refused_sessions"} if partial else set()),
     )
-    if merged and (
-        type(receipt["retained_local_rows"]) is not int
-        or receipt["retained_local_rows"] < 0
-    ):
-        raise ReplicaError("Invalid retained-local merge result")
+    for field in ("retained_local_rows",) * merged + ("refused_sessions",) * partial:
+        if type(receipt[field]) is not int or receipt[field] < 0:
+            raise ReplicaError("Invalid retained-local merge result")
     if receipt["receiver"] != peer_name or receipt["committed"] is not True:
         raise ReplicaError("Invalid content acknowledgement")
     with _write(path) as conn:

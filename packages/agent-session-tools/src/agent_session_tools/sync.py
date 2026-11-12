@@ -1981,9 +1981,37 @@ def _structured(peer, db, tier, direction, *, user=None):
         )
     result = run(peer, direction=direction, db=db, user=user)
     console.print_json(data=result)
+    _report_refusals(result)
     if result["cleanup_pending"]:
         raise typer.Exit(2)
     return True
+
+
+def _report_refusals(result):
+    """Name the sessions a receiver left untouched; they need a hand decision.
+
+    A refused session exists on both machines with information only one side
+    holds (a genuine fork, or a copy this machine classified differently). The
+    receiver reports a count; only when this machine was the receiver are the
+    identities known here.
+    """
+    entries = [*result.get("transfers", []), *result.get("unchanged", [])]
+    total = sum(e.get("refused_sessions", 0) for e in entries)
+    if not total:
+        return
+    console.print(
+        f"[yellow]{total} session(s) left untouched on both sides: each exists on both "
+        "machines and the receiver's copy holds information the sender's lacks. A transfer "
+        "in the other direction converges a copy the sender itself made; a session still "
+        "listed after `session-sync sync` is a genuine fork to resolve by hand.[/yellow]"
+    )
+    for entry in entries:
+        count = entry.get("refused_sessions", 0)
+        if not count:
+            continue
+        console.print(f"  {entry['direction']} {entry['scope']}: {count} refused")
+        for row in entry.get("refused", []):
+            console.print(f"    {row['id']} ({row['reason']})")
 
 
 @app.command("serve", hidden=True)

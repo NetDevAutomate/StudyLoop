@@ -2,6 +2,11 @@
 
 This is the content phase of replication, not a complete sync operation. Refusing
 divergent rows preserves the originals and does not claim convergence.
+
+A refused ``sessions`` row is refused per identity: the row, its messages,
+evidence and other native children stay untouched on the receiver while the
+rest of the transfer commits, and the receipt carries the count. The refused
+identities appear only in the receiver's own result, never on the wire.
 """
 
 from __future__ import annotations
@@ -13,9 +18,27 @@ from pathlib import Path
 from ..context import annotations, records
 from ..context.observations import ObservationStore
 from ..context.provenance import Scope
+from ..context.scope import _audit
 from ..context.store import Access, ContextStore, _hash, _json
 from .policy import PeerPolicy, ReplicaError, check_plan, hello
 from .snapshot import MAX_BYTES, MAX_ROWS, TABLES
+
+OWNERSHIP_DIFFERS = (
+    "Existing session ownership differs; remote labels cannot reclassify it"
+)
+#: Native children of a refused session that are skipped with it. Rows of any
+#: other table that depend on a refused session still abort the whole phase:
+#: their dependency graph (citations, observations, learner records) is not
+#: unwound per identity.
+SKIPPED_WITH_SESSION = (
+    "messages",
+    "context_session_projects",
+    "context_evidence",
+    "session_notes",
+    "session_tags",
+    "session_learning_metadata",
+    "file_references",
+)
 
 
 class ReplicaConflict(ReplicaError):
@@ -233,6 +256,88 @@ def _closure(tables, policy, scope):
         }
         if not target_refs <= refs:
             raise ReplicaError("Review target sources are not declared captured inputs")
+
+
+def _refusals(conn, tables, reconciler, assignments):
+    """Decide, before any write, which existing sessions stay untouched.
+
+    Returns ``(refused, adopted)``. ``refused`` maps a session id to the reason
+    it is left as it is. ``adopted`` maps a never-classified legacy copy whose
+    ``project_path`` no root can match to the project it takes from the sender
+    (issue 0004): the sender may only assert a scope it is granted, the row must
+    be an information subset of the incoming one, and a row the receiver has
+    classified in any way is never relabelled.
+    """
+    from .reconcile import legacy_subset, unclassifiable_path
+
+    refused, adopted = {}, {}
+    for incoming in tables["sessions"]:
+        row = dict(incoming)
+        existing = conn.execute(
+            "SELECT * FROM sessions WHERE id=?", (row["id"],)
+        ).fetchone()
+        if existing is None:
+            continue
+        existing = dict(existing)
+        assigned = conn.execute(
+            "SELECT project_id FROM context_session_projects WHERE session_id=?",
+            (row["id"],),
+        ).fetchone()
+        project = assignments.get(row["id"])
+        if (assigned[0] if assigned else None) != project:
+            if (
+                assigned is None
+                and project is not None
+                and unclassifiable_path(existing["project_path"])
+                and legacy_subset("sessions", existing, row, relaxed_path=True)
+            ):
+                adopted[row["id"]] = project
+                reconciler.adopted.add(("sessions", row["id"]))
+            else:
+                refused[row["id"]] = OWNERSHIP_DIFFERS
+            continue
+        if (
+            existing != row
+            and reconciler.decision("sessions", existing, row) == "conflict"
+        ):
+            refused[row["id"]] = "Divergent sessions identity"
+    for incoming in tables["messages"]:
+        row = dict(incoming)
+        if row["session_id"] in refused:
+            continue
+        existing = conn.execute(
+            "SELECT * FROM messages WHERE id=?", (row["id"],)
+        ).fetchone()
+        if existing is None:
+            continue
+        if (
+            dict(existing) != row
+            and reconciler.decision("messages", dict(existing), row) == "conflict"
+        ):
+            refused[row["session_id"]] = "Divergent messages identity"
+            if adopted.pop(row["session_id"], None) is not None:
+                reconciler.adopted.discard(("sessions", row["session_id"]))
+    if refused:
+        evidence = {
+            r["id"] for r in tables["context_evidence"] if r["session_id"] in refused
+        }
+        dependents = any(
+            row["evidence_id"] in evidence for row in tables["context_citations"]
+        ) or any(
+            row["session_id"] in refused
+            for table in (
+                "context_annotation_retirements",
+                "context_observation_session_owners",
+                "context_record_owners",
+                *records.TABLES,
+            )
+            for row in tables[table]
+            if row.get("session_id") is not None
+        )
+        if dependents:
+            reason = next(iter(refused.values()))
+            raise ReplicaConflict(f"{reason}; no content phase committed")
+    return refused, adopted
 
 
 def _row(conn, table, row, *, ignore=(), contribution=None, reconcile=None):
@@ -471,15 +576,26 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
     incoming_assignments = {
         r["session_id"]: r["project_id"] for r in tables["context_session_projects"]
     }
-    for row in tables["sessions"]:
-        existing = conn.execute(
-            "SELECT sp.project_id FROM sessions s LEFT JOIN context_session_projects sp ON sp.session_id=s.id WHERE s.id=?",
-            (row["id"],),
-        ).fetchone()
-        if existing is not None and existing[0] != incoming_assignments.get(row["id"]):
-            raise ReplicaConflict(
-                "Existing session ownership differs; remote labels cannot reclassify it"
+    refused, adopted = _refusals(conn, tables, reconciler, incoming_assignments)
+    skipped_messages = {
+        r["id"] for r in tables["messages"] if r["session_id"] in refused
+    }
+    skipped_evidence = {
+        r["id"] for r in tables["context_evidence"] if r["session_id"] in refused
+    }
+
+    def skipped(table, row):
+        if table == "sessions":
+            return row["id"] in refused
+        if table in SKIPPED_WITH_SESSION:
+            return row["session_id"] in refused
+        if table == "context_native_message_sources":
+            return (
+                row["message_id"] in skipped_messages
+                or row["evidence_id"] in skipped_evidence
             )
+        return False
+
     if before_apply is not None:
         before_apply()
     for table in (
@@ -493,6 +609,8 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
         "context_relations",
     ):
         for incoming in tables[table]:
+            if skipped(table, incoming):
+                continue
             row = dict(incoming)
             if table == "context_session_projects":
                 # Machine-local roots can differ. Keep an explicit received
@@ -510,6 +628,16 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
                 contribution=contribution,
                 reconcile=reconciler,
             )
+    for sid, project in adopted.items():
+        _audit(
+            conn,
+            action="session",
+            subject=sid,
+            before=None,
+            after=[project, "explicit"],
+            actor=f"peer:{peer.peer}",
+            digest=peer.policy.digest,
+        )
     _learner(conn, tables, contribution)
     for table in (
         "context_record_study_links",
@@ -527,8 +655,12 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
         "session_learning_metadata",
     ):
         for row in tables[table]:
+            if skipped(table, row):
+                continue
             _row(conn, table, row, contribution=contribution)
     for incoming in tables["file_references"]:
+        if skipped("file_references", incoming):
+            continue
         row = {k: v for k, v in incoming.items() if k != "id"}
         columns = list(row)
         existing = conn.execute(
@@ -558,7 +690,10 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
     )
     store = ContextStore(conn)
     for row in tables["context_evidence"]:
-        if store.source(row["id"], access) is None:
+        if (
+            row["id"] not in skipped_evidence
+            and store.source(row["id"], access) is None
+        ):
             raise ReplicaError("Imported source is unavailable")
     for row in tables["context_assertions"]:
         if store.assertion(row["id"], access) is None:
@@ -579,6 +714,11 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
         "legacy_owned_table_gaps": snapshot["legacy_owned_table_gaps"],
         "rows_considered": sum(map(len, tables.values())),
         "retained_local_rows": reconciler.kept_local,
+        "refused_sessions": len(refused),
+        "refused": [
+            {"id": sid, "table": "sessions", "reason": reason}
+            for sid, reason in sorted(refused.items())
+        ],
     }
 
 
