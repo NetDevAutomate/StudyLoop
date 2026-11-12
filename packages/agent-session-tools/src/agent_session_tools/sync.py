@@ -1515,9 +1515,17 @@ def push(
             help="Revisit shared sessions even when timestamps are unchanged",
         ),
     ] = False,
+    user: Annotated[
+        str | None,
+        typer.Option(
+            "--user",
+            "-u",
+            help="SSH user for a memory.sync peer (overrides the host inventory)",
+        ),
+    ] = None,
 ) -> None:
-    """Push new and updated sessions to remote via SQL streaming."""
-    if _structured(remote, db, tier, "push"):
+    """Push to a memory.sync peer (structured protocol) or a legacy remote."""
+    if _structured(remote, db, tier, "push", user=user):
         return
     local_db = _local_db_for_tier(tier, db)
     legacy_guard.check_path(local_db)
@@ -1861,6 +1869,8 @@ def endpoints() -> None:
     """List configured sync endpoints."""
     from .replication.coordinator import configured_peers
 
+    from .replication import inventory
+
     peers = configured_peers()
     if peers is not None:
         cfg = load_config()
@@ -1870,10 +1880,14 @@ def endpoints() -> None:
         for peer in peers:
             item = cfg["memory"]["sync"]["peers"][peer]
             transport = item.get("ssh", {})
+            # No probe here: list both inventory addresses in try order.
+            host = transport.get("host") or " → ".join(inventory.addresses(cfg, peer))
             table.add_row(
                 peer,
-                transport.get("host", "not configured"),
-                transport.get("user", "not configured"),
+                host or "not configured",
+                transport.get("user")
+                or inventory.username(cfg, peer)
+                or "not configured",
                 ", ".join(item.get("allowed_scopes", [])),
             )
         console.print(table)
@@ -1903,12 +1917,17 @@ def endpoints() -> None:
     console.print(table)
 
 
-def _structured(peer, db, tier, direction):
+def _structured(peer, db, tier, direction, *, user=None):
+    from .replication import inventory
     from .replication.coordinator import configured_peers, run
     from .replication.policy import ReplicaError
 
     peers = configured_peers()
     if peers is None:
+        if user is not None:
+            raise ReplicaError(
+                "--user applies only to memory.sync peers; put the user in user@host"
+            )
         # A bare name (no user@ and no :path) can only mean a peer. Without
         # memory.sync it used to fall through to the legacy guard, whose
         # refusal blames a remote path the learner never typed. A name that a
@@ -1926,6 +1945,11 @@ def _structured(peer, db, tier, direction):
             )
         return False
     if peer not in peers:
+        if peer in inventory.hosts(load_config()):
+            raise ReplicaError(
+                f"'{peer}' is in memory.sync.hosts but has no memory.sync.peers.{peer} "
+                "grant (allowed_scopes, ssh.identity_file, ssh.known_hosts)"
+            )
         raise ReplicaError(
             "Select a peer from memory.sync.peers; remote paths are not accepted"
         )
@@ -1933,7 +1957,7 @@ def _structured(peer, db, tier, direction):
         raise ReplicaError(
             "Structured full-tier lifecycle is not integrated yet; no legacy fallback is permitted"
         )
-    result = run(peer, direction=direction, db=db)
+    result = run(peer, direction=direction, db=db, user=user)
     console.print_json(data=result)
     if result["cleanup_pending"]:
         raise typer.Exit(2)

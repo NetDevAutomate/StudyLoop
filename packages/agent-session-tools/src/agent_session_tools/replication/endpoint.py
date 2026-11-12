@@ -8,7 +8,7 @@ from typing import Any
 from ..config_loader import get_db_path, load_config
 from ..context.provenance import Scope
 from ..context.store import _hash, _json, _now
-from . import fence, ledger, permissions
+from . import fence, inventory, ledger, permissions
 from .policy import PeerPolicy, ReplicaError, _validate_hello, hello, open_read, state
 from .stream import Incoming, Outgoing
 
@@ -39,6 +39,9 @@ class Endpoint:
         self.config = loader()
         self.policy = PeerPolicy.from_config(self.config, peer, controls_only=True)
         self.path = self._path(self.config)
+        if self.override is None:
+            # --db is an explicit local choice; otherwise db_path must agree.
+            inventory.check_own_db(self.config, self.path)
         with closing(open_read(self.path)) as conn:
             self.stamp = state(conn)
             hello(conn, self.policy)

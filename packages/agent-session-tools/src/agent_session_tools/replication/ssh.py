@@ -3,33 +3,89 @@
 import os
 from pathlib import Path
 import re
+import socket
+import sys
 
+from . import inventory
 from .policy import PeerPolicy, ReplicaError
 from .wire import MARKER, ProcessConnection
 
+PROBE_TIMEOUT = 3.0
+_HOST = re.compile(r"[A-Za-z0-9:][A-Za-z0-9_.:%-]{0,252}")
+_USER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
 
-def command(config, peer):
+
+def _valid_host(host):
+    if not isinstance(host, str) or not _HOST.fullmatch(host):
+        raise ReplicaError("Invalid configured SSH host")
+    return host
+
+
+def _reachable(host, port):
+    """A TCP connect to the SSH port; no SSH session, so no forced command runs."""
+    try:
+        with socket.create_connection((host, port), timeout=PROBE_TIMEOUT):
+            return True
+    except OSError:
+        return False
+
+
+def _resolve_host(config, peer, raw, port):
+    """Explicit ssh.host, else the inventory's primary, then secondary address."""
+    if "host" in raw:
+        return _valid_host(raw["host"])
+    candidates = [_valid_host(a) for a in inventory.addresses(config, peer)]
+    if not candidates:
+        raise ReplicaError(
+            f"Peer {peer} needs ssh.host or memory.sync.hosts.{peer}.ip_address"
+        )
+    if len(candidates) == 1:
+        return candidates[0]  # ssh's own ConnectTimeout reports a single address.
+    for index, address in enumerate(candidates):
+        if _reachable(address, port):
+            if index:
+                print(
+                    f"{peer}: {candidates[0]} unreachable on port {port}; "
+                    f"using secondary {address}",
+                    file=sys.stderr,
+                )
+            return address
+    raise ReplicaError(
+        f"Peer {peer}: every inventory address is unreachable on port {port} "
+        f"({', '.join(candidates)})"
+    )
+
+
+def command(config, peer, *, user=None):
+    """The fixed SSH argv for ``peer``.
+
+    Host: ssh.host, else memory.sync.hosts.<peer>.ip_address (primary, then
+    secondary). User, lowest to highest precedence: memory.sync.username,
+    hosts.<peer>.username, ssh.user, the ``user`` argument (CLI --user).
+    """
     PeerPolicy.from_config(config, peer, controls_only=True)
+    inventory.hosts(config)  # Malformed inventory fails even when unused.
     raw = config["memory"]["sync"]["peers"][peer].get("ssh")
     if (
         not isinstance(raw, dict)
-        or not {"host", "user", "identity_file", "known_hosts"} <= set(raw)
+        or not {"identity_file", "known_hosts"} <= set(raw)
         or set(raw) - {"host", "user", "port", "identity_file", "known_hosts"}
     ):
         raise ReplicaError(
-            "Peer ssh requires explicit host, user, identity_file and known_hosts"
+            "Peer ssh requires explicit identity_file and known_hosts "
+            "(host and user may come from memory.sync.hosts)"
         )
-    host, user, port = raw["host"], raw["user"], raw.get("port", 22)
-    if not isinstance(host, str) or not re.fullmatch(
-        r"[A-Za-z0-9:][A-Za-z0-9_.:%-]{0,252}", host
-    ):
-        raise ReplicaError("Invalid configured SSH host")
-    if not isinstance(user, str) or not re.fullmatch(
-        r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}", user
-    ):
-        raise ReplicaError("Invalid configured SSH user")
+    port = raw.get("port", 22)
     if type(port) is not int or not 1 <= port <= 65535:
         raise ReplicaError("Invalid configured SSH port")
+    user = user or raw.get("user") or inventory.username(config, peer)
+    if user is None:
+        raise ReplicaError(
+            f"Peer {peer} needs an SSH user: memory.sync.username, "
+            f"hosts.{peer}.username, ssh.user or --user"
+        )
+    if not isinstance(user, str) or not _USER.fullmatch(user):
+        raise ReplicaError("Invalid configured SSH user")
     paths = []
     for key in ("identity_file", "known_hosts"):
         if not isinstance(raw[key], str):
@@ -44,6 +100,8 @@ def command(config, peer):
                 "SSH key and known-hosts paths must be existing absolute files without substitutions"
             )
         paths.append(str(path))
+    # Probe only once the grant is known to be complete: no network on bad config.
+    host = _resolve_host(config, peer, raw, port)
     quoted_known_hosts = paths[1].replace("\\", "\\\\").replace('"', '\\"')
     return [
         "/usr/bin/ssh",
@@ -94,8 +152,8 @@ def command(config, peer):
     ]
 
 
-def connect(config, peer):
-    return ProcessConnection(command(config, peer))
+def connect(config, peer, *, user=None):
+    return ProcessConnection(command(config, peer, user=user))
 
 
 def require_forced_command():

@@ -328,6 +328,25 @@ def test_ssh_uses_dedicated_key_and_strict_known_hosts(replicas, tmp_path):
         ssh.command(config, "b")
 
 
+def test_endpoint_refuses_when_own_inventory_db_path_is_another_database(
+    replicas, tmp_path
+):
+    """Both ends build an Endpoint; neither replicates a file other than db_path."""
+    node = replicas["a"]
+    config = json.loads(node["cfg"].read_text())
+    config["memory"]["sync"]["db_path"] = str(tmp_path / "elsewhere.db")
+    with pytest.raises(ReplicaError, match="db_path"):
+        Endpoint(node["peer"], loader=lambda: config)
+    # The machine's own host entry overrides the top-level default.
+    config["memory"]["sync"]["hosts"] = {
+        "a": {"ip_address": {"primary": "127.0.0.1"}, "db_path": str(node["db"])}
+    }
+    Endpoint(node["peer"], loader=lambda: config).close()
+    # --db is an explicit local choice and is not second-guessed.
+    config["memory"]["sync"]["hosts"]["a"]["db_path"] = str(tmp_path / "x.db")
+    Endpoint(node["peer"], db=node["db"], loader=lambda: config).close()
+
+
 def test_forced_command_rejects_caller_command(monkeypatch):
     monkeypatch.setenv("SSH_CONNECTION", "127.0.0.1 1 127.0.0.1 2")
     monkeypatch.setenv("SSH_ORIGINAL_COMMAND", "session-sync serve --peer someone-else")
@@ -491,7 +510,7 @@ def test_all_keeps_push_then_pull_order_and_attempts_other_peers(replicas, monke
     monkeypatch.setattr(sync, "_config", None)
     seen = []
 
-    def run(peer, *, direction, db=None):
+    def run(peer, *, direction, db=None, user=None):
         seen.append((direction, peer))
         if peer == "offline":
             raise ReplicaError("offline fixture")

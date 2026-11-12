@@ -186,10 +186,10 @@ def synchronize(local, remote, *, direction):
     }
 
 
-def run(peer, *, direction, db=None):
+def run(peer, *, direction, db=None, user=None):
     with (
         closing(Endpoint(peer, db=db)) as local,
-        closing(ssh.connect(load_config(), peer)) as remote,
+        closing(ssh.connect(load_config(), peer, user=user)) as remote,
     ):
         local.check()
         remote.before_send = local.before_remote_send
