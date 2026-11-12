@@ -532,8 +532,12 @@ is simply part of the next offer.
 Writes that do not touch the offered rows never stop a transfer. Every `session-db-mcp` copy and
 every `session-export` run bumps the database's content generation, and the sender reads its
 selection inside one SQLite read transaction, so the body it sends is one consistent state of
-the database no matter what other local processes write meanwhile. There is no need to close
-harness sessions or stop `session-db-mcp` before syncing. The sender still aborts, with
+the database no matter what other local processes write meanwhile. On the sending machine there
+is no need to close harness sessions or stop `session-db-mcp` before syncing. The receiving
+machine still compares its full state, so a `pull` into a machine with open harness sessions can
+abort with `Receiver state changed ...` when one of them writes during the transfer; close them or
+stop `session-db-mcp` there, or run the transfer as a `push` from that machine instead. The
+sender still aborts, with
 `Sender state changed` or `Sender access changed`, when the access state changes while it works:
 a `session-context policy apply`, a scope grant or withdrawal, or a retirement. Finish that
 change, then sync again.

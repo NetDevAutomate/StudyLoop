@@ -227,7 +227,8 @@ experience may change before `1.0.0`.
   retirement or policy change), or when a write touches the rows of the accepted offer itself
   (`Accepted snapshot changed before release`), and a body written after the selection travels
   with the next push rather than being reported as already shared. Pushing no longer needs every
-  harness session closed first (`docs/issues/0005`).
+  harness session closed on the sending machine; the receiving side still compares its full state,
+  so a `pull` into a machine with open harness sessions can still abort (`docs/issues/0005`).
 - `session-db-mcp` no longer costs about 1.4 GB of wired memory per open harness session on
   Apple Silicon. The encoder that embeds a search query loaded its weights onto the GPU (MPS),
   whose allocator reserved a ~1 GB graphics region per process that could neither be compressed
