@@ -14,7 +14,7 @@ Everything degrades loudly but safely when ``sentence-transformers`` is absent.
 """
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +110,10 @@ ONNX_ARTIFACTS: dict[str, dict[str, object]] = {
 # Using all-mpnet-base-v2 as reliable default with strong semantic understanding
 DEFAULT_MODEL = "all-mpnet-base-v2"
 
-# Lazy-loaded model instances (supports multiple models)
-_models: dict = {}
+# Lazy-loaded model instances, keyed by ``(model_name, device)``: the query
+# side pins CPU while the corpus side takes the library default, and the two
+# must not alias when both live in one process (see query_encoders.QUERY_DEVICE).
+_models: dict[tuple[str, str | None], "SentenceTransformer"] = {}
 _current_model_name: str | None = None
 
 
@@ -251,11 +253,15 @@ def list_supported_models() -> list[dict]:
 
 
 def get_model(
-    model_name: str | None = None, *, local_files_only: bool = False
+    model_name: str | None = None,
+    *,
+    local_files_only: bool = False,
+    device: str | None = None,
 ) -> "SentenceTransformer":
     """Get or lazily load the embedding model.
 
-    Supports multiple models simultaneously - each is cached separately.
+    Supports multiple models simultaneously - each ``(model, device)`` pair is
+    cached separately.
 
     Args:
         model_name: Name of the model to use. If None, uses DEFAULT_MODEL.
@@ -265,6 +271,15 @@ def get_model(
                     contact the hub -- the search path's setting, so a query
                     can never turn into a download whatever ``HF_HUB_OFFLINE``
                     says in the environment.
+        device:     Torch device for the weights, passed straight through to
+                    ``SentenceTransformer``. ``None`` omits the argument so the
+                    library picks (MPS/CUDA where present) -- right for bulk
+                    corpus embedding. The query side passes ``"cpu"``: on Apple
+                    Silicon the MPS allocator otherwise wires a ~1 GB graphics
+                    heap per process for a model that encodes one short string
+                    per search, while on CPU the weights are a clean mmap of
+                    ``model.safetensors`` shared through the page cache
+                    (see ``query_encoders.QUERY_DEVICE``).
 
     Returns:
         Loaded SentenceTransformer model
@@ -289,7 +304,8 @@ def get_model(
     hf_name = config["hf_name"]
 
     # Check cache
-    if model_name not in _models:
+    key = (model_name, device)
+    if key not in _models:
         logger.info(
             f"Loading embedding model: {model_name} ({config['dimensions']}d, {config['size_mb']}MB)"
         )
@@ -302,14 +318,18 @@ def get_model(
             SentenceTransformer,
         )
 
-        _models[model_name] = SentenceTransformer(
+        kwargs: dict[str, Any] = {}
+        if device is not None:
+            kwargs["device"] = device
+        _models[key] = SentenceTransformer(
             hf_name,
             trust_remote_code=trust_remote,
             local_files_only=local_files_only,
+            **kwargs,
         )
         _current_model_name = model_name
 
-        actual_dim = _models[model_name].get_embedding_dimension()
+        actual_dim = _models[key].get_embedding_dimension()
         if actual_dim != config["dimensions"]:
             logger.warning(
                 f"  Actual dimensions ({actual_dim}) differ from expected ({config['dimensions']})"
@@ -317,7 +337,7 @@ def get_model(
 
         logger.info(f"  Model loaded successfully (dim={actual_dim})")
 
-    return _models[model_name]
+    return _models[key]
 
 
 def generate_embedding(text: str, model_name: str | None = None) -> bytes:

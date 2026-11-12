@@ -341,7 +341,7 @@ class TestEncoderWarmStatus:
             dim = 4
             max_tokens = 64
 
-            def __init__(self, model, *, local_files_only=False):
+            def __init__(self, model, *, local_files_only=False, device=None):
                 time.sleep(0.05)
 
             def count_tokens(self, text):
@@ -404,7 +404,7 @@ class TestEncoderWarmStatus:
             dim = 4
             max_tokens = 64
 
-            def __init__(self, model, *, local_files_only=False):
+            def __init__(self, model, *, local_files_only=False, device=None):
                 time.sleep(0.3)
 
             def count_tokens(self, text):
@@ -438,7 +438,7 @@ class TestEncoderWarmStatus:
             dim = 4
             max_tokens = 64
 
-            def __init__(self, model, *, local_files_only=False):
+            def __init__(self, model, *, local_files_only=False, device=None):
                 time.sleep(0.1)
                 constructed.append(self)
 
@@ -486,7 +486,7 @@ class TestEncoderWarmStatus:
         seen: dict[str, object] = {}
 
         class Fake:
-            def __init__(self, model, *, local_files_only=False):
+            def __init__(self, model, *, local_files_only=False, device=None):
                 seen["model"], seen["local_files_only"] = model, local_files_only
 
             def count_tokens(self, text):

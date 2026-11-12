@@ -219,6 +219,15 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- `session-db-mcp` no longer costs about 1.4 GB of wired memory per open harness session on
+  Apple Silicon. The encoder that embeds a search query loaded its weights onto the GPU (MPS),
+  whose allocator reserved a ~1 GB graphics region per process that could neither be compressed
+  nor paged out; each Claude Code or kiro-cli session runs its own copy, so six sessions held
+  several gigabytes for a model that encodes one short string per search. The query encoder now
+  loads on the CPU: the measured footprint of one server after twenty searches drops from
+  1623 MB to 400 MB, the weights become a file mapping that every copy shares, and the
+  embeddings are numerically identical (cosine 1.0). Bulk embedding in `session-maint embed`
+  still uses the GPU where there is one.
 - When a memory peer hangs up before answering, `session-sync push`, `pull` and `sync` no longer
   stop at "Replica connection ended before a complete response". The error names the peer and the
   address it reached, and lists what to check on that machine: a StudyLoop version with the

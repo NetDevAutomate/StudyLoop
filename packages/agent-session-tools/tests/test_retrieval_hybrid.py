@@ -129,14 +129,19 @@ class TestOfflineLoading:
         seen: dict[str, object] = {}
 
         class Fake:
-            def __init__(self, model, *, local_files_only=False):
+            def __init__(self, model, *, local_files_only=False, device=None):
                 seen["model"], seen["local_files_only"] = model, local_files_only
+                seen["device"] = device
 
         monkeypatch.setattr(store, "SentenceTransformerEncoder", Fake)
         monkeypatch.setenv("HF_HUB_OFFLINE", "0")
         query_encoders.reset_cache()
         retrieval._encoder("some-model")
-        assert seen == {"model": "some-model", "local_files_only": True}
+        assert seen == {
+            "model": "some-model",
+            "local_files_only": True,
+            "device": "cpu",
+        }
         query_encoders.reset_cache()
 
 

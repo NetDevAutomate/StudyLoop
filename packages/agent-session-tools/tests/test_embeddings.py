@@ -276,7 +276,7 @@ def test_get_model_none_defaults_to_default_model(mock_model):
     with patch("sentence_transformers.SentenceTransformer", return_value=mock_model):
         emb._models.clear()
         emb.get_model(None)
-    assert emb.DEFAULT_MODEL in emb._models
+    assert (emb.DEFAULT_MODEL, None) in emb._models
 
 
 @requires_numpy
@@ -325,6 +325,72 @@ def test_get_model_dimension_mismatch_logs_warning(mock_model, caplog):
         emb.get_model("all-MiniLM-L6-v2")
 
     assert any("differ" in r.message.lower() for r in caplog.records)
+
+
+@requires_numpy
+def test_get_model_passes_device_through(mock_model):
+    """``device`` reaches the constructor verbatim (see ``query_encoders.QUERY_DEVICE``)."""
+    captured: dict = {}
+
+    def capture_st(
+        hf_name, trust_remote_code=False, local_files_only=False, device=None
+    ):
+        captured["device"] = device
+        return mock_model
+
+    with (
+        patch("sentence_transformers.SentenceTransformer", side_effect=capture_st),
+        patch.object(emb, "_models", {}),
+    ):
+        emb.get_model("all-MiniLM-L6-v2", device="cpu")
+
+    assert captured == {"device": "cpu"}
+
+
+@requires_numpy
+def test_get_model_without_device_leaves_the_choice_to_sentence_transformers(
+    mock_model,
+):
+    """No ``device`` means no ``device=`` kwarg at all: the corpus side keeps
+    the library default (MPS/CUDA where present), which is where bulk
+    embedding pays off."""
+    captured: dict = {}
+
+    def capture_st(hf_name, **kwargs):
+        captured.update(kwargs)
+        return mock_model
+
+    with (
+        patch("sentence_transformers.SentenceTransformer", side_effect=capture_st),
+        patch.object(emb, "_models", {}),
+    ):
+        emb.get_model("all-MiniLM-L6-v2")
+
+    assert "device" not in captured
+
+
+@requires_numpy
+def test_get_model_caches_per_device(mock_model):
+    """A CPU query encoder and a default-device corpus encoder for the same
+    model must not alias in the cache."""
+    cpu_model = MagicMock()
+    cpu_model.get_embedding_dimension.return_value = 384
+
+    def capture_st(hf_name, **kwargs):
+        return cpu_model if kwargs.get("device") == "cpu" else mock_model
+
+    with (
+        patch("sentence_transformers.SentenceTransformer", side_effect=capture_st),
+        patch.object(emb, "_models", {}),
+    ):
+        default = emb.get_model("all-MiniLM-L6-v2")
+        cpu = emb.get_model("all-MiniLM-L6-v2", device="cpu")
+        assert emb.get_model("all-MiniLM-L6-v2") is default
+        assert emb.get_model("all-MiniLM-L6-v2", device="cpu") is cpu
+
+    assert default is mock_model
+    assert cpu is cpu_model
+    assert default is not cpu
 
 
 # ===========================================================================
@@ -405,7 +471,7 @@ def test_generate_embedding_populates_model_cache(mock_model):
         # The cache assertion MUST happen inside the patch context -- the
         # patched ``emb._models`` dict is restored to the original on exit,
         # so ``emb._models`` outside the ``with`` has never seen the write.
-        assert "all-MiniLM-L6-v2" in emb._models
+        assert ("all-MiniLM-L6-v2", None) in emb._models
 
 
 # ===========================================================================

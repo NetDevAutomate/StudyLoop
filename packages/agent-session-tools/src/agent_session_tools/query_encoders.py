@@ -51,6 +51,21 @@ BACKEND_ENV = "STUDYLOOP_QUERY_ENCODER"
 # backend so the key shape is uniform. Only onnx has a real pinned revision.
 _UNPINNED_REVISION = "unpinned"
 
+QUERY_DEVICE = "cpu"
+"""Torch device for the query-side ``SentenceTransformerEncoder``.
+
+A query encoder embeds one short string per search. Left to its default,
+sentence-transformers puts the weights on MPS on Apple Silicon, and PyTorch's
+MPS allocator then wires a ~1 GB ``IOAccelerator`` region per process -- one
+per harness session for a stdio MCP server -- that neither compresses nor
+pages out. On CPU the same fp32 weights are a clean mmap of
+``model.safetensors`` shared by every process through the page cache, and a
+single-query encode costs ~21 ms instead of ~16 ms (measured 2026-11-12:
+1623 MB -> 400 MB footprint per server after twenty searches). The
+corpus side (``embedding_store._load_encoder``) keeps the library default,
+because bulk embedding is where the GPU pays off.
+"""
+
 
 class LoadPhase(str, Enum):
     """Where a :class:`get_query_encoder` call is, for lane A4's progress UI.
@@ -184,7 +199,7 @@ def _construct(
 
             _emit(on_phase, LoadPhase.WEIGHTS, key)
             encoder = SentenceTransformerEncoder(
-                model, local_files_only=local_files_only
+                model, local_files_only=local_files_only, device=QUERY_DEVICE
             )
         if warmup:
             _emit(on_phase, LoadPhase.WARMUP, key)
@@ -276,6 +291,7 @@ __all__ = [
     "LoadPhase",
     "PhaseEvent",
     "PhaseListener",
+    "QUERY_DEVICE",
     "cache_key",
     "get_query_encoder",
     "is_cached",

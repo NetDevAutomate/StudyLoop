@@ -46,12 +46,18 @@ class FakeTorchEncoder:
     """A minimal stand-in for ``SentenceTransformerEncoder`` (torch backend)."""
 
     def __init__(
-        self, model: str, *, local_files_only: bool = False, delay: float = 0.0
+        self,
+        model: str,
+        *,
+        local_files_only: bool = False,
+        device: str | None = None,
+        delay: float = 0.0,
     ) -> None:
         self.name = model
         self.dim = 4
         self.max_tokens = 64
         self.local_files_only = local_files_only
+        self.device = device
         self.constructed_at = time.monotonic()
         if delay:
             time.sleep(delay)
@@ -217,6 +223,19 @@ class TestFactoryTruthTable:
         encoder = query_encoders.get_query_encoder("some-model")
         assert isinstance(encoder, FakeTorchEncoder)
 
+    def test_the_torch_query_encoder_is_loaded_on_cpu(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """With no ``device`` sentence-transformers picks MPS
+        on Apple Silicon and its allocator wires a ~1 GB graphics heap per
+        process for a model that encodes one short query at a time. The query
+        side pins CPU so the weights stay a page-cache-shared mmap; the corpus
+        side (bulk embedding) is left on the library default."""
+        monkeypatch.setattr(store, "SentenceTransformerEncoder", FakeTorchEncoder)
+        encoder = query_encoders.get_query_encoder("some-model")
+        assert isinstance(encoder, FakeTorchEncoder)
+        assert encoder.device == query_encoders.QUERY_DEVICE == "cpu"
+
     def test_auto_default_uses_onnx_for_a_pinned_model(
         self, monkeypatch: pytest.MonkeyPatch
     ):
@@ -301,8 +320,14 @@ class TestFactoryTruthTable:
         constructed: list[FakeTorchEncoder] = []
         real_init = FakeTorchEncoder.__init__
 
-        def slow_init(self, model, *, local_files_only=False):
-            real_init(self, model, local_files_only=local_files_only, delay=0.05)
+        def slow_init(self, model, *, local_files_only=False, device=None):
+            real_init(
+                self,
+                model,
+                local_files_only=local_files_only,
+                device=device,
+                delay=0.05,
+            )
             constructed.append(self)
 
         monkeypatch.setattr(FakeTorchEncoder, "__init__", slow_init)
@@ -415,8 +440,10 @@ class TestPhaseHook:
         self, monkeypatch: pytest.MonkeyPatch
     ):
         class SlowFake(FakeTorchEncoder):
-            def __init__(self, model, *, local_files_only=False):
-                super().__init__(model, local_files_only=local_files_only, delay=0.02)
+            def __init__(self, model, *, local_files_only=False, device=None):
+                super().__init__(
+                    model, local_files_only=local_files_only, device=device, delay=0.02
+                )
 
         monkeypatch.setattr(store, "SentenceTransformerEncoder", SlowFake)
 

@@ -224,10 +224,19 @@ class SentenceTransformerEncoder:
     so the stored ``(model, dim)`` pair is the registry's, not a guess from the
     loaded weights; a disagreement between the two is raised at first
     :meth:`encode` rather than written into the table.
+
+    ``device`` goes straight to :func:`embeddings.get_model`: ``None`` (the
+    corpus side) lets sentence-transformers pick, ``"cpu"`` (the query side)
+    keeps a one-string-per-search encoder off the MPS heap (see
+    ``query_encoders.QUERY_DEVICE`` for the measurements).
     """
 
     def __init__(
-        self, model: str | None = None, *, local_files_only: bool = False
+        self,
+        model: str | None = None,
+        *,
+        local_files_only: bool = False,
+        device: str | None = None,
     ) -> None:
         from .embeddings import get_configured_model, get_model, get_model_config
 
@@ -236,7 +245,7 @@ class SentenceTransformerEncoder:
         self.name = name
         self.dim = int(config["dimensions"])
         self.max_tokens = int(config["max_tokens"])
-        self._model = get_model(name, local_files_only=local_files_only)
+        self._model = get_model(name, local_files_only=local_files_only, device=device)
 
     def count_tokens(self, text: str) -> int:
         """Length of the sequence the model would actually see, special tokens included.

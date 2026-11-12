@@ -70,8 +70,16 @@ class FakeEncoder:
     dim = 384
     max_tokens = 512
 
-    def __init__(self, model: str, *, local_files_only: bool = False, **_: object):
+    def __init__(
+        self,
+        model: str,
+        *,
+        local_files_only: bool = False,
+        device: str | None = None,
+        **_: object,
+    ):
         self.model = model
+        self.device = device
 
     def count_tokens(self, text: str) -> int:
         return len(text.split())
@@ -626,6 +634,23 @@ class TestCorpusSideWiring:
             LoadPhase.WEIGHTS,
             LoadPhase.READY,
         ]
+
+    def test_the_corpus_encoder_keeps_the_library_default_device(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The CPU pin is query-side only (see ``QUERY_DEVICE``); bulk embedding
+        in ``session-maint embed`` still gets MPS/CUDA where present."""
+        monkeypatch.setattr(embedding_store, "SentenceTransformerEncoder", FakeEncoder)
+        monkeypatch.setattr(
+            embedding_store,
+            "availability",
+            lambda model: embedding_store.Availability(
+                ready=True, model_ok=True, extension_ok=True, reason=""
+            ),
+        )
+        encoder = embedding_store._load_encoder("bge-small-en-v1.5")
+        assert isinstance(encoder, FakeEncoder)
+        assert encoder.device is None
 
     def test_a_corpus_load_failure_emits_failed_and_propagates(
         self, monkeypatch: pytest.MonkeyPatch
