@@ -5,8 +5,11 @@ divergent rows preserves the originals and does not claim convergence.
 
 A refused ``sessions`` row is refused per identity: the row, its messages,
 evidence and other native children stay untouched on the receiver while the
-rest of the transfer commits, and the receipt carries the count. The refused
-identities appear only in the receiver's own result, never on the wire.
+rest of the transfer commits. The receipt carries the count and the basis
+keys of the refused rows (hashes of ids the sender itself sent), so the sender
+excludes them from its recorded basis of the transfer and neither side later
+claims them as shared knowledge. The refused identities appear only in the
+receiver's own result, never on the wire.
 """
 
 from __future__ import annotations
@@ -707,6 +710,8 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
         raise ReplicaError("Imported dependency graph violates foreign keys")
     if PeerPolicy.from_config(config, peer.peer) != peer:
         raise ReplicaError("Receiver configuration changed during content import")
+    from .reconcile import row_binding
+
     return {
         "content_phase_committed": True,
         "sync_complete": False,
@@ -719,6 +724,20 @@ def apply_in_transaction(conn, config, snapshot, contribution=None, before_apply
             {"id": sid, "table": "sessions", "reason": reason}
             for sid, reason in sorted(refused.items())
         ],
+        # The basis keys of every row left untouched, for the sender to exclude
+        # from its own recorded basis of this transfer (``record_basis``).
+        "refused_keys": {
+            "sessions": sorted(
+                row_binding("sessions", r)[0]
+                for r in tables["sessions"]
+                if r["id"] in refused
+            ),
+            "messages": sorted(
+                row_binding("messages", r)[0]
+                for r in tables["messages"]
+                if r["session_id"] in refused
+            ),
+        },
     }
 
 

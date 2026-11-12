@@ -513,6 +513,7 @@ def receive_content(path, config, peer_name, offer_id, snapshot, *, refused=None
                 "committed_state": state(conn),
                 "retained_local_rows": applied["retained_local_rows"],
                 "refused_sessions": applied["refused_sessions"],
+                "refused_keys": applied["refused_keys"],
             }
         )
         conn.execute(
@@ -522,10 +523,46 @@ def receive_content(path, config, peer_name, offer_id, snapshot, *, refused=None
     return receipt
 
 
+def _refused_keys(conn, receipt):
+    """Validate a v4 receipt's refusal fields against this sender's own basis.
+
+    ``refused_keys`` names, per mutable table, the basis keys of the rows the
+    receiver left untouched. Every key must be one this sender recorded for
+    the offer (so the receipt can only subtract from what was sent), and the
+    session count must match ``refused_sessions``.
+    """
+    if type(receipt["refused_sessions"]) is not int or receipt["refused_sessions"] < 0:
+        raise ReplicaError("Invalid refused-session count")
+    from .reconcile import MUTABLE
+
+    keys = receipt["refused_keys"]
+    if not isinstance(keys, dict) or set(keys) != set(MUTABLE):
+        raise ReplicaError("Invalid refused-row keys")
+    for table, values in keys.items():
+        if (
+            not isinstance(values, list)
+            or len(set(values)) != len(values)
+            or any(
+                not isinstance(v, str) or re.fullmatch(r"[0-9a-f]{64}", v) is None
+                for v in values
+            )
+        ):
+            raise ReplicaError("Invalid refused-row keys")
+        for value in values:
+            if not conn.execute(
+                "SELECT 1 FROM context_replica_row_bases WHERE offer_id=? AND direction='out' AND table_name=? AND key_sha256=?",
+                (receipt["offer_id"], table, value),
+            ).fetchone():
+                raise ReplicaError("Receipt refuses a row the offer never carried")
+    if len(keys["sessions"]) != receipt["refused_sessions"]:
+        raise ReplicaError("Refused-session count does not match the refused keys")
+
+
 def acknowledge_content(path, config, peer_name, receipt):
     contract = receipt.get("contract") if isinstance(receipt, dict) else None
-    # v4 adds the per-identity refusal count; v3 added the kept-local count;
-    # v2 added the committed state. Older receipts stay acknowledgeable.
+    # v4 adds the per-identity refusal count and the refused rows' basis keys;
+    # v3 added the kept-local count; v2 added the committed state. Older
+    # receipts stay acknowledgeable.
     partial = contract == "session-replica-content-receipt/v4"
     merged = partial or contract == "session-replica-content-receipt/v3"
     modern = merged or contract == "session-replica-content-receipt/v2"
@@ -535,11 +572,13 @@ def acknowledge_content(path, config, peer_name, receipt):
         {"offer_id", "receiver", "instance", "snapshot_sha256", "committed"}
         | ({"committed_state"} if modern else set())
         | ({"retained_local_rows"} if merged else set())
-        | ({"refused_sessions"} if partial else set()),
+        | ({"refused_sessions", "refused_keys"} if partial else set()),
     )
-    for field in ("retained_local_rows",) * merged + ("refused_sessions",) * partial:
-        if type(receipt[field]) is not int or receipt[field] < 0:
-            raise ReplicaError("Invalid retained-local merge result")
+    if merged and (
+        type(receipt["retained_local_rows"]) is not int
+        or receipt["retained_local_rows"] < 0
+    ):
+        raise ReplicaError("Invalid retained-local merge result")
     if receipt["receiver"] != peer_name or receipt["committed"] is not True:
         raise ReplicaError("Invalid content acknowledgement")
     with _write(path) as conn:
@@ -550,6 +589,8 @@ def acknowledge_content(path, config, peer_name, receipt):
         ).fetchone()
         if row is None or row["status"] not in ("accepted", "acknowledged"):
             raise ReplicaError("Receipt has no accepted outbound offer")
+        if partial:
+            _refused_keys(conn, receipt)
         if modern:
             from .policy import _validate_hello
 

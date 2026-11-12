@@ -246,9 +246,14 @@ experience may change before `1.0.0`.
   (`peer:<name>`); `allowed_scopes` and the refusal of already-classified sessions are unchanged.
   Refusal is now per session with a count: the refused session, its messages and native rows stay
   untouched on both sides while the rest of the transfer commits; the receipt (contract v4) carries
-  `refused_sessions`, the receiver lists the identities in its own output only, and the
+  `refused_sessions` and the basis keys of the refused rows (hashes of ids the sender itself sent),
+  which the sender validates against its own basis and drops from it, so a refusal on one transfer
+  can never become the shared basis that lets the next transfer in the other direction take the
+  peer's copy unexamined. The receiver lists the identities in its own output only, and the
   `unchanged` entry repeats the count while nothing changes. The two genuine forks found
-  (`pdf_by_chapters`/`notebooklm_pdf_by_chapters`, `tmp/archive/ubunutu`) and seven sessions whose
+  (`pdf_by_chapters`/`notebooklm_pdf_by_chapters`, `tmp/archive/ubunutu`), one codex subagent session
+  whose header differs both ways (`git_branch` on one machine, the re-import's metadata on the
+  other) and seven sessions whose
   message text a newer exporter rendered differently are listed for a hand decision.
 - When a memory peer hangs up before answering, `session-sync push`, `pull` and `sync` no longer
   stop at "Replica connection ended before a complete response". The error names the peer and the

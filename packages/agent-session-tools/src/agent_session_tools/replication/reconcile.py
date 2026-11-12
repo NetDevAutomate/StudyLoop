@@ -172,6 +172,8 @@ class Reconciler:
     def __init__(self, conn, peer, local_node, scope, basis):
         self.conn, self.peer = conn, peer
         self.basis, self.direction = None, None
+        #: ``(table, key_sha256)`` rows of the basis the receipt says were refused.
+        self.excluded = set()
         self.kept_local = 0
         #: ``(table, id)`` rows the content phase decided to adopt before writing
         #: (a never-classified legacy copy taking the sender's classification).
@@ -188,7 +190,7 @@ class Reconciler:
             raise ReplicaError("Invalid reconciliation basis")
         direction = "out" if basis["sender"] == local_node else "in"
         row = conn.execute(
-            """SELECT b.row_count FROM context_replica_basis_sets b
+            """SELECT b.row_count,o.receipt_json FROM context_replica_basis_sets b
             JOIN context_replica_offers o ON o.id=b.offer_id AND o.direction=b.direction
             JOIN context_replica_peers p ON p.peer=o.peer
             JOIN context_access_state a ON a.instance=p.local_instance AND a.id=1
@@ -211,6 +213,13 @@ class Reconciler:
         if actual != row[0]:
             raise ReplicaError("Reconciliation basis is incomplete")
         self.basis, self.direction = basis["offer_id"], direction
+        # The sender recorded its basis for every row it sent before the
+        # receiver decided; the receipt names the rows the receiver refused.
+        # They were never shared knowledge, so the lookup treats them as absent.
+        refused = json.loads(row[1]).get("refused_keys") or {}
+        self.excluded = {
+            (table, key) for table in MUTABLE for key in refused.get(table, ())
+        }
 
     def action(self, table, local, incoming):
         action = self.decision(table, local, incoming)
@@ -236,7 +245,7 @@ class Reconciler:
         key, new = row_binding(table, incoming)
         old = row_binding(table, local)[1]
         base = None
-        if self.basis is not None:
+        if self.basis is not None and (table, key) not in self.excluded:
             row = self.conn.execute(
                 "SELECT row_sha256 FROM context_replica_row_bases WHERE offer_id=? AND direction=? AND table_name=? AND key_sha256=?",
                 (self.basis, self.direction, table, key),

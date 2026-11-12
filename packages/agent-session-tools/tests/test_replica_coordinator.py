@@ -1119,6 +1119,33 @@ def test_local_receiver_lists_refused_identities_on_pull(replicas):
     assert count(b, "COMMITS_ANYWAY") == 1
 
 
+def test_refused_row_is_refused_again_in_the_other_direction(replicas):
+    """A refusal on push must not become a shared basis for the following pull.
+
+    The sender recorded its outbound basis for every row it sent, the refused
+    one included. Without the receipt naming the refused rows, the next pull
+    offered that acknowledged push as the shared basis, the former sender found
+    ``local == base`` and took the peer's copy: sender-wins by another route.
+    """
+    a, b = replicas["a"], replicas["b"]
+    sid, left, right = _competing_headers(replicas)
+    (pushed,) = exchange(replicas, "push")["transfers"]
+    assert pushed["committed"] and pushed["refused_sessions"] == 1
+    (pulled,) = exchange(replicas, "pull")["transfers"]
+    assert pulled["committed"] and pulled["refused_sessions"] == 1
+    assert _header(a, sid) == left and _header(b, sid) == right
+    assert count(a, "DO_NOT_PARTIALLY_COMMIT") == 1
+    assert count(b, "DO_NOT_PARTIALLY_COMMIT") == 0
+    # Whatever the third exchange does in each direction, the row is judged
+    # from no basis again: the receipt names the refused rows, so neither the
+    # sender's 'out' basis nor the receiver's 'in' basis claims them.
+    third = exchange(replicas, "sync")
+    outcomes = third["transfers"] + third["unchanged"]
+    assert len(outcomes) == 2
+    assert [entry["refused_sessions"] for entry in outcomes] == [1, 1]
+    assert _header(a, sid) == left and _header(b, sid) == right
+
+
 def test_schema47_migration_rollback_and_retry_preserve_captured_rows(
     replicas, monkeypatch
 ):

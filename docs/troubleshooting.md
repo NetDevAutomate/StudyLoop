@@ -476,12 +476,16 @@ holds information the sender's lacks. ...
 ```
 
 The transfer committed everything else. A refused session, its messages and its other native
-rows were not changed on either machine, and the receiver does not record it as shared
-knowledge, so the next transfer judges it again from scratch. Only the receiver knows which
-identities it refused: when this machine received (a `pull`, or the pull half of `sync`) they are
-listed; when the peer received (a `push`) only the count travels back. While nothing changes on
-either side, the `unchanged` entry keeps the count (`refused_sessions`), so an unresolved
-session is never reported as converged.
+rows were not changed on either machine. Neither side records it as shared knowledge: the
+receiver leaves it out of its basis of the transfer, and the receipt names the refused rows (as
+hashes of ids the sender itself sent) so the sender drops them from its own basis of the
+transfer. The next transfer, in either direction, judges the session again from scratch; a copy
+one side made with a legacy SQL sync converges only through the subset rule below, never through
+a stale basis. Only the receiver knows which identities it refused: when this machine received
+(a `pull`, or the pull half of `sync`) they are listed; when the peer received (a `push`) only
+the count and the row hashes travel back. While nothing changes on either side, the `unchanged`
+entry keeps the count (`refused_sessions`), so an unresolved session is never reported as
+converged.
 
 Why a row is refused:
 

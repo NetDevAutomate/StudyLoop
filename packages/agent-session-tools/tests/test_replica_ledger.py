@@ -296,6 +296,88 @@ def test_never_classified_existing_session_does_not_block_acceptance(pair):
         ledger.accept_offer(b["path"], b["config"], "a", value)
 
 
+def refused_delivery(pair):
+    """B holds a legacy copy of an A session with a key A lacks: refused per row."""
+    a, b = pair["a"], pair["b"]
+    path = a["config"]["memory"]["projects"]["p"]["roots"][0]
+    a["conn"].execute(
+        "INSERT INTO sessions(id,source,project_path,metadata) VALUES (?,?,?,?)",
+        ("extra", "codex", path, json.dumps({"only_a": True})),
+    )
+    a["conn"].execute(
+        "INSERT INTO messages(id,session_id,role,content) VALUES ('extra-1','extra','user','EXTRA_BODY')"
+    )
+    a["conn"].commit()
+    apply_policy(
+        a["conn"], ScopePolicy.from_config(a["config"]), actor="fixture", dry_run=False
+    )
+    b["conn"].execute(
+        "INSERT INTO sessions(id,source,project_path,metadata) VALUES (?,?,?,?)",
+        ("extra", "codex", path, json.dumps({"only_b": True})),
+    )
+    b["conn"].execute(
+        "INSERT INTO context_session_projects(session_id,project_id,assignment_kind)"
+        " VALUES ('extra','p','explicit')"
+    )
+    b["conn"].commit()
+    value, snapshot, receipt = delivered(pair)
+    assert receipt["refused_sessions"] == 1
+    return value, snapshot, receipt
+
+
+def test_receipt_names_the_refused_rows_and_the_sender_forgets_their_basis(pair):
+    """Review of 540faf25: the sender's 'out' basis must not cover refused rows.
+
+    Otherwise the next transfer in the other direction offers that basis, the
+    former sender finds ``local == base`` and takes the peer's copy.
+    """
+    from agent_session_tools.replication.reconcile import Reconciler, row_binding
+
+    a, b = pair["a"], pair["b"]
+    value, snapshot, receipt = refused_delivery(pair)
+    key = row_binding("sessions", {"id": "extra"})[0]
+    message_keys = [row_binding("messages", {"id": "extra-1"})[0]]
+    assert receipt["refused_keys"] == {"sessions": [key], "messages": message_keys}
+    ledger.acknowledge_content(a["path"], a["config"], "b", receipt)
+    local = dict(
+        a["conn"].execute("SELECT * FROM sessions WHERE id='extra'").fetchone()
+    )
+    incoming = dict(
+        b["conn"].execute("SELECT * FROM sessions WHERE id='extra'").fetchone()
+    )
+    reconciler = Reconciler(
+        a["conn"], "b", "a", "personal", {"offer_id": value["id"], "sender": "a"}
+    )
+    # With the basis honoured this would read "advance" (local == base).
+    assert reconciler.decision("sessions", local, incoming) == "conflict"
+
+
+@pytest.mark.parametrize(
+    "field, value, message",
+    [
+        ("refused_sessions", "1", "refused"),
+        ("refused_sessions", -1, "refused"),
+        ("refused_keys", [], "refused"),
+        ("refused_keys", {"sessions": [], "messages": []}, "refused"),
+        ("refused_keys", {"sessions": ["x" * 64], "messages": []}, "refused"),
+        ("refused_keys", {"sessions": ["f" * 64], "messages": []}, "never carried"),
+    ],
+)
+def test_malformed_refusal_fields_are_named_in_the_error(pair, field, value, message):
+    """Review of 540faf25: a bad refusal field no longer reads as a merge-count error."""
+    a = pair["a"]
+    _, _, receipt = refused_delivery(pair)
+    tampered = reseal({**receipt, field: value})
+    with pytest.raises(ReplicaError, match=message):
+        ledger.acknowledge_content(a["path"], a["config"], "b", tampered)
+    assert (
+        a["conn"]
+        .execute("SELECT status FROM context_replica_offers WHERE direction='out'")
+        .fetchone()[0]
+        == "accepted"
+    )
+
+
 def test_unrecorded_control_cannot_delete_a_local_object(pair):
     a, b = pair["a"], pair["b"]
     delivered(pair)
