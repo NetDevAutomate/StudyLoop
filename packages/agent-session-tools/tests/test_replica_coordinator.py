@@ -501,6 +501,13 @@ def test_server_heartbeats_keep_a_long_operation_alive(replicas, monkeypatch):
     past it as progress. The real server is driven here with a heartbeat
     period and deadline scaled down 100x: a 0.5 s operation under a 0.2 s
     deadline survives only because heartbeats arrive every 0.05 s.
+
+    Only the operation runs under the scaled deadline. Starting the server
+    interpreter and importing the package is a fixed cost that does not
+    scale down (0.13 s median, over 0.2 s under CPU load) and comes before
+    the first heartbeat, so a ``ready`` call under a generous deadline lets
+    the server reach ``serve`` first. The server's own deadline (its wait for
+    the next request) is not under test and stays generous too.
     """
     import time
 
@@ -512,23 +519,27 @@ def test_server_heartbeats_keep_a_long_operation_alive(replicas, monkeypatch):
         "wire.HEARTBEAT_SECONDS = float(sys.argv[1])\n"
         "class Slow:\n"
         "    def call(self, operation, arguments):\n"
+        "        if operation == 'ready': return {'ready': True}\n"
         "        import time; time.sleep(0.5); return {'slept': True}\n"
         "    def check(self): pass\n"
         "    def before_result(self, operation, result): pass\n"
-        "wire.serve(Slow(), 0, 1, timeout=0.2)\n"
+        "wire.serve(Slow(), 0, 1, timeout=30)\n"
     )
-    with closing(
-        ProcessConnection([sys.executable, "-c", code, "0.05"], timeout=0.2)
-    ) as peer:
-        started = time.monotonic()
-        assert peer.call("hello", {}) == {"slept": True}
-        assert time.monotonic() - started >= 0.5
+
+    def started(heartbeat):
+        peer = ProcessConnection([sys.executable, "-c", code, heartbeat], timeout=30)
+        assert peer.call("ready", {}) == {"ready": True}
+        peer.frames.timeout = 0.2  # the next request starts the scaled deadline
+        return peer
+
+    with closing(started("0.05")) as peer:
+        began = time.monotonic()
+        assert peer.call("slow", {}) == {"slept": True}
+        assert time.monotonic() - began >= 0.5
     # Without heartbeats the same operation is a dead peer to the client.
-    with closing(
-        ProcessConnection([sys.executable, "-c", code, "60"], timeout=0.2)
-    ) as peer:
+    with closing(started("60")) as peer:
         with pytest.raises(ReplicaError, match="deadline"):
-            peer.call("hello", {})
+            peer.call("slow", {})
     assert wire.HEARTBEAT_SECONDS == 15.0, "production period is the documented one"
 
 
