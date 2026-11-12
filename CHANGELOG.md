@@ -14,8 +14,11 @@ experience may change before `1.0.0`.
   structured replication protocol. It tries the primary address and falls back to the secondary
   when the primary does not answer on the SSH port. The SSH user can be set at the top, per host,
   in the peer's `ssh.user`, or with `push --user`. Each machine's `db_path` must name the
-  database StudyLoop actually uses there, or replication is refused. Each peer still needs its
-  explicit `memory.sync.peers` grant (scopes, key and known-hosts file).
+  database StudyLoop actually uses there, or replication is refused; a remote `db_path` is set
+  on the remote machine, never from the sending side. Each peer still needs its explicit
+  `memory.sync.peers` grant (scopes, key and known-hosts file). The host key of an inventory
+  host is looked up under its peer name (`HostKeyAlias`), so one known-hosts entry covers both
+  addresses.
 - `session-export` imports KiroCrew transcripts as the export-only source `kirocrew`
   (`--sources kirocrew`, `--kirocrew-only`). It reads `~/.kiro/crew/sessions/*.jsonl` (or
   `$KIROCREW_HOME/sessions/`), merges compacted turns back from the `archive/` segments, stores
@@ -219,8 +222,9 @@ experience may change before `1.0.0`.
 - `session-sync push macmini` (any bare host name) on a machine without `memory.sync` no longer
   shows the legacy-sync refusal that blames a remote path you never typed. It now says the name
   is not a configured memory peer and that `memory.sync` is missing from your config file. The
-  `user@host:/path` form is still refused for databases that hold captured memory.
-
+  `user@host:/path` form is still refused for databases that hold captured memory. A bare name
+  that an old `hosts`/`endpoints` entry still owns keeps that refusal, which now ends by naming
+  the `memory.sync` entries to add.
 - **Session start no longer writes to `~/.claude/settings.json`.** Every session (and every
   test that set one up) added a `projects[<dir>].hasTrustDialogAccepted` entry there to
   pre-accept Claude Code's workspace-trust prompt. Claude Code keeps workspace trust in

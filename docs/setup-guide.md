@@ -598,12 +598,25 @@ memory:
 - **Host.** `ssh.host` if the grant sets one; otherwise `hosts.<peer>.ip_address.primary`, then
   `secondary`. With two addresses `session-sync` checks that the SSH port accepts a TCP
   connection before choosing; one address is passed straight to `ssh`.
+- **Host key.** For a host taken from the inventory, `ssh` looks the key up in the
+  `known_hosts` file under the peer name (`HostKeyAlias=<peer>`), not under the address, so one
+  entry verifies the primary and the secondary. Record it once, after checking the fingerprint
+  out of band, with the peer name in place of the address:
+
+  ```bash
+  ssh-keyscan -t ed25519 192.168.1.12 | sed 's/^[^ ]*/macmini/' >> ~/.ssh/studyloop_known_hosts
+  ssh-keygen -lf ~/.ssh/studyloop_known_hosts   # compare with the fingerprint on macmini
+  ```
+
+  A grant that sets `ssh.host` keeps the usual lookup under that host name.
 - **User**, lowest to highest precedence: `memory.sync.username`, `hosts.<peer>.username`,
   `ssh.user`, then `session-sync push <peer> --user NAME`.
 - **`db_path`** describes a machine's *own* database: its `hosts.<node_id>.db_path`, else the
   top-level `db_path`. Each side serves the database its own StudyLoop uses, so a client never
-  chooses the remote file. When `db_path` names a different file from the one StudyLoop uses
-  (`database.path`), replication is refused. `--db` selects a local database and skips that check.
+  chooses the remote file: a peer's `db_path` takes effect only in that peer's own config, and
+  there is no command-line option for the remote database. When `db_path` names a different
+  file from the one StudyLoop uses (`database.path`), replication is refused. `--db` selects a
+  local database and skips that check.
 - **The grant is explicit.** A host listed only in `hosts` is not a peer: it needs a
   `peers.<name>` entry with `allowed_scopes`, `ssh.identity_file` and `ssh.known_hosts`, and the
   far side needs the reciprocal grant plus an `authorized_keys` forced command that runs
