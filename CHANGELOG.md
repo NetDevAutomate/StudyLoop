@@ -241,7 +241,7 @@ experience may change before `1.0.0`.
   that has no vector index (no `sessions.vec.db` beside it, or an index with no vectors, which is
   every machine that has not run `session-maint embed`). The semantic arm cannot run without the
   index, so the boot-time warm bought nothing and cost about 300 MB per open harness session; the
-  measured footprint of one server after twenty searches drops from 385 MB to 90 MB. The warm now
+  measured footprint of one server after twenty searches drops from 385 MB to 81 MB. The warm now
   reports `disabled` with the reason, a search on such a database stays lexical without
   constructing the encoder, and a database with a populated index still warms at boot so the
   first search does not pay the load.
