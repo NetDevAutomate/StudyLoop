@@ -608,6 +608,9 @@ class TestQuerySideWiring:
         monkeypatch.setenv("STUDYLOOP_CONFIG", str(config))
         monkeypatch.delenv(retrieval.MODE_ENV, raising=False)
         monkeypatch.setattr(embedding_store, "SentenceTransformerEncoder", FakeEncoder)
+        # The duration receipt is under test, not the index gate in front of
+        # the warm (no database here), so satisfy the gate.
+        monkeypatch.setattr(retrieval, "_vector_index_ready", lambda: (True, ""))
         retrieval.warm_query_encoder(surface=retrieval.SURFACE_MCP, blocking=True)
         assert retrieval.encoder_warm_status().state == retrieval.WarmState.WARM
         key = query_encoders.cache_key("bge-small-en-v1.5", "torch")

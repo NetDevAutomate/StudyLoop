@@ -192,6 +192,29 @@ class TestDegradation:
         result = retrieval.search(conn, PARAPHRASE, mode="lexical")
         assert result.status.mode == "lexical" and result.status.note is None
 
+    def test_hybrid_without_a_sidecar_index_stays_lexical_and_never_loads_the_encoder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Vectors in ``message_embeddings`` but no sidecar index: the arm cannot
+        answer, so it must say so BEFORE constructing the encoder. Loading a
+        ~300 MB model to encode a query the index can never match is what kept
+        every ``session-db-mcp`` on an un-indexed machine at ~400 MB."""
+        conn = _db(tmp_path)
+        encoder = ScriptedEncoder({ANSWER: "north", DECOY: "east"})
+        store.embed(conn, encoder=encoder)  # table rows, no reconcile => no index
+        monkeypatch.setattr(
+            store,
+            "availability",
+            lambda model=None: store.Availability(True, True, True, "ready"),
+        )
+        monkeypatch.setattr(
+            retrieval, "_encoder", lambda model: pytest.fail("encoder constructed")
+        )
+        result = retrieval.search(conn, "docker image tag", mode="hybrid")
+        assert result.status.mode == "lexical"
+        assert "no vector index" in (result.status.note or "")
+        assert [h.message_id for h in result.hits] == ["decoy"]
+
     def test_explicit_syntax_stays_lexical_in_hybrid_mode(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):

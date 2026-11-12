@@ -580,6 +580,14 @@ def _semantic_ranking(
         extension_ok, extension_reason = embedding_store._extension_available()
         if not extension_ok:
             return [], None, extension_reason or "semantic layer unavailable"
+        # The index half comes before the model half: without a sidecar index
+        # the arm cannot run whatever the encoder's state, and constructing
+        # the encoder (a ~300 MB model) to encode a query the index can never
+        # match is the arm's whole cost for nothing -- see the matching gate
+        # in ``warm_query_encoder``.
+        index_ok, index_reason = embedding_store._index_available(conn)
+        if not index_ok:
+            return [], None, index_reason
         if backend == query_encoders.BACKEND_TORCH and not query_encoders.is_cached(
             model, backend
         ):
@@ -964,6 +972,30 @@ def _pinned_db_model() -> str | None:
         return None
 
 
+def _vector_index_ready() -> tuple[bool, str]:
+    """Can the live database's sidecar serve the semantic arm -> ``(ok, reason)``.
+
+    The gate in front of :func:`warm_query_encoder`'s load. The warm exists to
+    spare the first search the encoder's 2-15 s cold load (council D-3); on a
+    database with no sidecar index (no ``sessions.vec.db``, or a ``vec0`` table
+    with no rows -- any machine that has not run ``session-maint embed``) the
+    semantic arm never runs, so the warm would load ~300 MB per process for
+    nothing. Same database as :func:`_pinned_db_model` (``get_db_path``),
+    same read-only check the arm makes per search
+    (:func:`embedding_store.index_available`); it never creates the sidecar.
+    """
+    from agent_session_tools import embedding_store
+    from agent_session_tools.config_loader import get_db_path
+
+    try:
+        db_path = get_db_path()
+    except Exception as exc:
+        return False, f"the database path could not be resolved ({exc})"
+    if not db_path.exists():
+        return False, f"no database at {db_path}"
+    return embedding_store.index_available(db_path)
+
+
 def warm_query_encoder(
     *, surface: str, model: str | None = None, blocking: bool = False
 ) -> threading.Thread | None:
@@ -972,8 +1004,11 @@ def warm_query_encoder(
     Call once at a process-lifetime boundary (MCP server / web server boot),
     never at first search. Returns immediately -- the load itself runs on a
     daemon thread -- unless ``blocking=True`` (tests only). A surface whose
-    resolved mode is not hybrid reports :attr:`WarmState.DISABLED` and never
-    imports anything heavy: warming an encoder nothing will use is pure cost.
+    resolved mode is not hybrid, or a database whose sidecar holds no vector
+    index (:func:`_vector_index_ready`), reports :attr:`WarmState.DISABLED`
+    with the reason and never imports anything heavy: warming an encoder
+    nothing will use is pure cost. Lexical search needs no encoder and is
+    unaffected either way.
 
     A search that races this warm shares the same single-flight construction
     in :mod:`query_encoders` (keyed by ``(model, backend, revision)``) and
@@ -985,6 +1020,13 @@ def warm_query_encoder(
                 state=WarmState.DISABLED,
                 detail=f"the {surface!r} surface is not resolving to hybrid",
             )
+        )
+        return None
+
+    index_ok, index_reason = _vector_index_ready()
+    if not index_ok:
+        _set_warm_status(
+            EncoderWarmStatus(state=WarmState.DISABLED, detail=index_reason)
         )
         return None
 

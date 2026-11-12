@@ -886,6 +886,62 @@ def _vec_table_sql(conn: sqlite3.Connection) -> str | None:
     return row[0] if row else None
 
 
+_NO_INDEX_HINT = (
+    "no vector index in the sidecar; run 'session-maint embed' (or "
+    "embedding_store.reconcile) to build it"
+)
+_EMPTY_INDEX_HINT = (
+    "the sidecar vector index is empty; run 'session-maint embed' (or "
+    "embedding_store.reconcile) to fill it"
+)
+
+
+def _index_available(conn: sqlite3.Connection) -> tuple[bool, str]:
+    """Can the sidecar ATTACHed to ``conn`` answer a KNN right now -> ``(ok, reason)``.
+
+    A ``vec0`` table with at least one row. The semantic arm asks this before
+    it constructs the query encoder: the arm cannot run without an index, and
+    loading a model to encode a query nothing can match is the whole cost of
+    the arm for nothing (sessions.db with vectors but no ``sessions.vec.db``,
+    the state of every machine that has not run ``session-maint embed``).
+    """
+    _attach_sidecar(conn)
+    if _vec_table_sql(conn) is None:
+        return False, _NO_INDEX_HINT
+    row = conn.execute(f"SELECT 1 FROM {SIDECAR_SCHEMA}.{VEC_TABLE} LIMIT 1").fetchone()
+    if row is None:
+        return False, _EMPTY_INDEX_HINT
+    return True, ""
+
+
+def index_available(db_path: Path | str) -> tuple[bool, str]:
+    """:func:`_index_available` for the sidecar beside ``db_path``, without a connection.
+
+    Read-only: the sidecar is ATTACHed ``mode=ro`` to a private in-memory
+    database and an absent sidecar is reported, never created (the boot-time
+    encoder warm calls this, and a warm must leave no file behind). The
+    reasons are the ones the semantic arm reports, so a status surface and a
+    search note say the same thing.
+    """
+    sidecar = sidecar_path(db_path)
+    if not sidecar.exists():
+        return False, f"{_NO_INDEX_HINT} (expected at {sidecar})"
+    extension_ok, extension_reason = _extension_available()
+    if not extension_ok:
+        return False, extension_reason
+    conn = sqlite3.connect("file::memory:", uri=True)
+    try:
+        _load_extension(conn)
+        conn.execute(
+            f"ATTACH DATABASE ? AS {SIDECAR_SCHEMA}", (f"file:{sidecar}?mode=ro",)
+        )
+        return _index_available(conn)
+    except sqlite3.Error as exc:
+        return False, f"the sidecar vector index at {sidecar} is unreadable: {exc}"
+    finally:
+        conn.close()
+
+
 def ensure_index(conn: sqlite3.Connection, *, model: str, dim: int) -> None:
     """Load ``sqlite-vec``, attach the sidecar, and create the ``vec0`` table if absent.
 
@@ -1023,10 +1079,7 @@ def _knn_with_pairs(
     scan the table."""
     _attach_sidecar(conn)
     if _vec_table_sql(conn) is None:
-        raise RuntimeError(
-            "no vector index in the sidecar; run 'session-maint embed' (or "
-            "embedding_store.reconcile) to build it"
-        )
+        raise RuntimeError(_NO_INDEX_HINT)
     rows = conn.execute(
         f"SELECT chunk_key, distance, content_sha256, model FROM {SIDECAR_SCHEMA}.{VEC_TABLE} "
         "WHERE embedding MATCH ? AND k = ?",
@@ -1124,6 +1177,7 @@ __all__ = [
     "chunk_text",
     "embed",
     "ensure_index",
+    "index_available",
     "knn",
     "reconcile",
     "sidecar_path",

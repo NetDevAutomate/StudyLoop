@@ -271,6 +271,9 @@ class TestDegradationThroughTheFactory:
         conn = self._conn_with_a_vector(tmp_path)
         monkeypatch.setattr(embedding_store, "_extension_available", lambda: (True, ""))
         monkeypatch.setattr(
+            embedding_store, "_index_available", lambda conn: (True, "")
+        )
+        monkeypatch.setattr(
             config_loader, "get_semantic_config", lambda: {"query_encoder": "onnx"}
         )
 
@@ -306,9 +309,13 @@ class TestEncoderWarmStatus:
     """Item (c): a background warm reports cold/warming/warm/failed/disabled."""
 
     @pytest.fixture(autouse=True)
-    def _clean_state(self):
+    def _clean_state(self, monkeypatch: pytest.MonkeyPatch):
         query_encoders.reset_cache()
         retrieval.reset_warm_status()
+        # These tests exercise the warm itself; the index gate in front of it
+        # (``TestWarmNeedsAVectorIndex``) is satisfied here so a fixture with
+        # no database still reaches the load.
+        monkeypatch.setattr(retrieval, "_vector_index_ready", lambda: (True, ""))
         yield
         query_encoders.reset_cache()
         retrieval.reset_warm_status()
@@ -534,9 +541,12 @@ class TestWarmModelResolution:
     """
 
     @pytest.fixture(autouse=True)
-    def _clean_state(self):
+    def _clean_state(self, monkeypatch: pytest.MonkeyPatch):
         query_encoders.reset_cache()
         retrieval.reset_warm_status()
+        # Model resolution is under test, not the index gate: the fixture
+        # databases carry vectors but no sidecar, so satisfy the gate here.
+        monkeypatch.setattr(retrieval, "_vector_index_ready", lambda: (True, ""))
         yield
         query_encoders.reset_cache()
         retrieval.reset_warm_status()
@@ -655,3 +665,140 @@ class TestWarmModelResolution:
         monkeypatch.setenv("STUDYLOOP_DB", str(pinned))
 
         assert retrieval._pinned_db_model() == "env-pinned-model"
+
+
+def _database_with_a_pin(tmp_path: Path, pin: str = "pinned-model") -> Path:
+    """A real database with one embedded message, and no sidecar index yet."""
+    db_path = tmp_path / "sessions.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(files("agent_session_tools").joinpath("schema.sql").read_text())
+    migrate(conn)
+    conn.execute(
+        "INSERT INTO sessions(id, source, updated_at) VALUES ('s-a', 'kiro_cli', '2026-09-01')"
+    )
+    conn.execute(
+        "INSERT INTO messages(id, session_id, role, content, timestamp, seq) "
+        "VALUES ('m-a', 's-a', 'assistant', 'pinned corpus text', '2026-09-01T10:00:00', 1)"
+    )
+    conn.execute(
+        "INSERT INTO message_embeddings(message_id, chunk_ix, model, dim, "
+        "content_sha256, truncated, embedding) VALUES ('m-a', 0, ?, 4, ?, 0, ?)",
+        (pin, "ab" * 32, b"\x00" * 16),
+    )
+    conn.commit()
+    conn.close()
+    return db_path
+
+
+class TestWarmNeedsAVectorIndex:
+    """A warm heats the encoder the semantic arm will use. On a database whose
+    sidecar cannot answer a KNN (no ``sessions.vec.db``, or a ``vec0`` table with
+    no rows) that arm can never run, so loading the encoder at boot buys
+    nothing and costs ~300 MB per process. The warm must skip it, and say why,
+    without importing anything heavy; a usable index keeps the warm (council
+    D-3: the warm exists to spare the first search a 2-15 s stall)."""
+
+    @pytest.fixture(autouse=True)
+    def _clean_state(self):
+        query_encoders.reset_cache()
+        retrieval.reset_warm_status()
+        yield
+        query_encoders.reset_cache()
+        retrieval.reset_warm_status()
+
+    def _configure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db_path: Path
+    ) -> list[str]:
+        _semantic_config_from_yaml(
+            tmp_path,
+            monkeypatch,
+            f"database:\n  path: {db_path}\n"
+            "semantic_search:\n  hybrid: true\n  model: config-model\n",
+        )
+        constructed: list[str] = []
+
+        def fake_get_query_encoder(model, **kwargs):
+            constructed.append(model)
+
+            class Fake:
+                name = model
+                dim = 4
+                max_tokens = 64
+
+                def count_tokens(self, text):
+                    return len(text.split())
+
+                def encode(self, texts):
+                    return [b"\x00" * 16 for _ in texts]
+
+            return Fake()
+
+        monkeypatch.setattr(query_encoders, "get_query_encoder", fake_get_query_encoder)
+        return constructed
+
+    def test_no_sidecar_file_means_no_warm(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_path = _database_with_a_pin(tmp_path)
+        constructed = self._configure(tmp_path, monkeypatch, db_path)
+
+        thread = retrieval.warm_query_encoder(surface=retrieval.SURFACE_MCP)
+
+        assert thread is None
+        status = retrieval.encoder_warm_status()
+        assert status.state == retrieval.WarmState.DISABLED
+        assert "no vector index" in status.detail
+        assert constructed == [], "the encoder must not be constructed"
+        assert not embedding_store.sidecar_path(db_path).exists(), (
+            "the check is read-only; it never creates the sidecar"
+        )
+
+    def test_an_empty_vec0_table_means_no_warm(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytest.importorskip("sqlite_vec")
+        db_path = _database_with_a_pin(tmp_path)
+        conn = sqlite3.connect(db_path)
+        embedding_store.ensure_index(conn, model="pinned-model", dim=4)
+        conn.commit()
+        conn.close()
+        constructed = self._configure(tmp_path, monkeypatch, db_path)
+
+        thread = retrieval.warm_query_encoder(surface=retrieval.SURFACE_MCP)
+
+        assert thread is None
+        status = retrieval.encoder_warm_status()
+        assert status.state == retrieval.WarmState.DISABLED
+        assert "empty" in status.detail
+        assert constructed == []
+
+    def test_a_populated_index_keeps_the_warm(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytest.importorskip("sqlite_vec")
+        db_path = _database_with_a_pin(tmp_path)
+        conn = sqlite3.connect(db_path)
+        embedding_store.ensure_index(conn, model="pinned-model", dim=4)
+        assert embedding_store.reconcile(conn) == (1, 0)
+        conn.close()
+        constructed = self._configure(tmp_path, monkeypatch, db_path)
+
+        retrieval.warm_query_encoder(surface=retrieval.SURFACE_MCP, blocking=True)
+
+        status = retrieval.encoder_warm_status()
+        assert status.state == retrieval.WarmState.WARM
+        assert status.model == "pinned-model"
+        assert constructed == ["pinned-model"]
+
+    def test_an_absent_database_means_no_warm(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        constructed = self._configure(tmp_path, monkeypatch, tmp_path / "absent.db")
+
+        thread = retrieval.warm_query_encoder(surface=retrieval.SURFACE_MCP)
+
+        assert thread is None
+        status = retrieval.encoder_warm_status()
+        assert status.state == retrieval.WarmState.DISABLED
+        assert "no database" in status.detail
+        assert constructed == []

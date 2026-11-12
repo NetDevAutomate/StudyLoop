@@ -427,6 +427,11 @@ class TestOfflineRule:
             ("deadbeef" * 8, b"\x00" * (384 * 4)),
         )
         conn.commit()
+        # A sidecar index, so the arm gets past the index gate to the encoder
+        # construction this test is about.
+        from agent_session_tools import embedding_store
+
+        assert embedding_store.reconcile(conn) == (1, 0)
 
         result = retrieval.search(conn, "docker image tag", mode="hybrid")
         assert result.status.mode == "lexical"

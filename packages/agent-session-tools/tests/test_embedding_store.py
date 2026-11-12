@@ -561,6 +561,40 @@ class TestSidecarIndex:
         with pytest.raises(RuntimeError, match="no vector index"):
             store.knn(conn, struct.pack("<4f", 1.0, 0.0, 0.0, 0.0), 1)
 
+    def test_index_available_needs_a_sidecar_holding_at_least_one_vector(
+        self, tmp_path: Path
+    ):
+        """The boot-time encoder warm asks this before loading anything heavy:
+        a database whose sidecar cannot answer a KNN has nothing to warm for."""
+        conn, db_path = _db(tmp_path)
+        _seed(conn, {"m1": LONG})
+        sidecar = store.sidecar_path(db_path)
+
+        ok, reason = store.index_available(db_path)
+        assert not ok and "no vector index" in reason
+        assert not sidecar.exists(), (
+            "the check is read-only; it never creates the sidecar"
+        )
+
+        store.ensure_index(conn, model="fake-model", dim=DIM)  # table, no rows
+        conn.commit()
+        ok, reason = store.index_available(db_path)
+        assert not ok and "empty" in reason
+
+        store.embed(conn, encoder=FakeEncoder())
+        store.reconcile(conn)
+        assert store.index_available(db_path) == (True, "")
+
+    def test_index_available_treats_an_empty_sidecar_file_as_no_index(
+        self, tmp_path: Path
+    ):
+        """The first search on a machine without an index leaves a 0-byte,
+        owner-only sidecar behind; that file is not an index."""
+        _conn, db_path = _db(tmp_path)
+        store.sidecar_path(db_path).touch()
+        ok, reason = store.index_available(db_path)
+        assert not ok and "no vector index" in reason
+
     def test_reconcile_refuses_a_table_holding_two_dimensions(self, tmp_path: Path):
         conn, _ = _db(tmp_path)
         _seed(conn, {"m1": LONG})
