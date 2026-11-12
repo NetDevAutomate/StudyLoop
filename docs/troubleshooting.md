@@ -514,3 +514,26 @@ Why a row is refused:
 A refused session whose incoming rows are cited by assertions, owned observations or learner
 records still refuses the whole content phase, as before; its dependency graph is not unwound
 per identity.
+
+## `session-sync` Says The Accepted Snapshot Changed Before Release
+
+`session-sync push`, `pull` or `sync` with a memory peer can stop with:
+
+```text
+Accepted snapshot changed before release
+```
+
+Between offering the transfer and sending its body, something on the sending machine wrote to a
+session that the offer carries: usually a `session-export` run (a harness stop hook or the
+scheduled job) adding messages to a conversation that is still open. Nothing was sent, nothing
+was changed on either side, and no retry is pending. Run the same command again; the new write
+is simply part of the next offer.
+
+Writes that do not touch the offered rows never stop a transfer. Every `session-db-mcp` copy and
+every `session-export` run bumps the database's content generation, and the sender reads its
+selection inside one SQLite read transaction, so the body it sends is one consistent state of
+the database no matter what other local processes write meanwhile. There is no need to close
+harness sessions or stop `session-db-mcp` before syncing. The sender still aborts, with
+`Sender state changed` or `Sender access changed`, when the access state changes while it works:
+a `session-context policy apply`, a scope grant or withdrawal, or a retirement. Finish that
+change, then sync again.

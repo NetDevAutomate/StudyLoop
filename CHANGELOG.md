@@ -219,6 +219,15 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- `session-sync push` no longer aborts with `Sender access changed during snapshot selection`
+  because another local process (a `session-export` hook, an open harness's `session-db-mcp`)
+  wrote to the database while the push was selecting what to send. The sender reads its whole
+  selection inside one SQLite read transaction, so the body it sends is always one consistent
+  state of the database; it now only aborts when the access state changes (a scope, grant,
+  retirement or policy change), or when a write touches the rows of the accepted offer itself
+  (`Accepted snapshot changed before release`), and a body written after the selection travels
+  with the next push rather than being reported as already shared. Pushing no longer needs every
+  harness session closed first (`docs/issues/0005`).
 - `session-db-mcp` no longer costs about 1.4 GB of wired memory per open harness session on
   Apple Silicon. The encoder that embeds a search query loaded its weights onto the GPU (MPS),
   whose allocator reserved a ~1 GB graphics region per process that could neither be compressed
