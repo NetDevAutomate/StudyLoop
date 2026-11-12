@@ -1359,6 +1359,13 @@ _tier_option = typer.Option(
 )
 
 
+_user_option = typer.Option(
+    "--user",
+    "-u",
+    help="SSH user for a memory.sync peer (overrides the host inventory)",
+)
+
+
 @app.command()
 def pull(
     remote: Annotated[str, _remote_argument],
@@ -1374,9 +1381,10 @@ def pull(
             help="Revisit shared sessions even when timestamps are unchanged",
         ),
     ] = False,
+    user: Annotated[str | None, _user_option] = None,
 ) -> None:
     """Pull new sessions from remote via SQL streaming."""
-    if _structured(remote, db, tier, "pull"):
+    if _structured(remote, db, tier, "pull", user=user):
         return
     local_db = _local_db_for_tier(tier, db)
     _check_legacy(remote, local_db)
@@ -1515,14 +1523,7 @@ def push(
             help="Revisit shared sessions even when timestamps are unchanged",
         ),
     ] = False,
-    user: Annotated[
-        str | None,
-        typer.Option(
-            "--user",
-            "-u",
-            help="SSH user for a memory.sync peer (overrides the host inventory)",
-        ),
-    ] = None,
+    user: Annotated[str | None, _user_option] = None,
 ) -> None:
     """Push to a memory.sync peer (structured protocol) or a legacy remote."""
     if _structured(remote, db, tier, "push", user=user):
@@ -1624,6 +1625,7 @@ def sync(
             help="Revisit shared sessions even when timestamps are unchanged",
         ),
     ] = False,
+    user: Annotated[str | None, _user_option] = None,
 ) -> None:
     """Two-way sync: stream deltas in both directions.
 
@@ -1632,7 +1634,7 @@ def sync(
     pruned locally (present in the local full DB) are not pulled back.
     Use --tier full to consolidate the complete-history records.
     """
-    if _structured(remote, db, tier, "sync"):
+    if _structured(remote, db, tier, "sync", user=user):
         return
     local_db = _local_db_for_tier(tier, db)
     _check_legacy(remote, local_db)

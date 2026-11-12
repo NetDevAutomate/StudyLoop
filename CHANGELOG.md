@@ -13,7 +13,7 @@ experience may change before `1.0.0`.
   (`username`, `db_path` and `hosts.<name>.ip_address.primary`/`secondary`) and runs the
   structured replication protocol. It tries the primary address and falls back to the secondary
   when the primary does not answer on the SSH port. The SSH user can be set at the top, per host,
-  in the peer's `ssh.user`, or with `push --user`. Each machine's `db_path` must name the
+  in the peer's `ssh.user`, or with `--user` on `push`, `pull` and `sync`. Each machine's `db_path` must name the
   database StudyLoop actually uses there, or replication is refused; a remote `db_path` is set
   on the remote machine, never from the sending side. Each peer still needs its explicit
   `memory.sync.peers` grant (scopes, key and known-hosts file). The host key of an inventory

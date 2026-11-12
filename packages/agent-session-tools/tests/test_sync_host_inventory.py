@@ -322,6 +322,29 @@ def test_push_user_option_reaches_the_transport(cli):
     assert cli[0]["user"] == "other"
 
 
+@pytest.mark.parametrize("direction", ["pull", "sync"])
+def test_pull_and_sync_user_option_reaches_the_transport(cli, direction):
+    result = CliRunner().invoke(sync.app, [direction, "macmini", "--user", "other"])
+    assert result.exit_code == 0, result.output
+    assert cli == [
+        {"peer": "macmini", "direction": direction, "db": None, "user": "other"}
+    ]
+
+
+@pytest.mark.parametrize("direction", ["pull", "sync"])
+def test_pull_and_sync_short_user_option_matches_push(cli, direction):
+    result = CliRunner().invoke(sync.app, [direction, "macmini", "-u", "other"])
+    assert result.exit_code == 0, result.output
+    assert cli[0]["user"] == "other"
+
+
+@pytest.mark.parametrize("direction", ["pull", "sync"])
+def test_pull_and_sync_without_user_keep_the_inventory_user(cli, direction):
+    result = CliRunner().invoke(sync.app, [direction, "macmini"])
+    assert result.exit_code == 0, result.output
+    assert cli[0]["user"] is None
+
+
 def test_push_db_option_stays_local(cli, tmp_path):
     result = CliRunner().invoke(
         sync.app, ["push", "macmini", "--db", str(tmp_path / "local.db")]
@@ -352,6 +375,19 @@ def test_user_option_without_memory_sync_is_refused(monkeypatch):
     monkeypatch.setattr(sync, "_resolve_remote", _no_legacy)
     result = CliRunner().invoke(
         sync.app, ["push", "fixture@192.0.2.1:/x.db", "--user", "other"]
+    )
+    assert result.exit_code != 0
+    assert isinstance(result.exception, ReplicaError)
+    assert "--user" in str(result.exception)
+
+
+@pytest.mark.parametrize("direction", ["pull", "sync"])
+def test_pull_and_sync_user_option_without_memory_sync_is_refused(
+    monkeypatch, direction
+):
+    monkeypatch.setattr(sync, "_resolve_remote", _no_legacy)
+    result = CliRunner().invoke(
+        sync.app, [direction, "fixture@192.0.2.1:/x.db", "--user", "other"]
     )
     assert result.exit_code != 0
     assert isinstance(result.exception, ReplicaError)

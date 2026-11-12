@@ -610,7 +610,8 @@ memory:
 
   A grant that sets `ssh.host` keeps the usual lookup under that host name.
 - **User**, lowest to highest precedence: `memory.sync.username`, `hosts.<peer>.username`,
-  `ssh.user`, then `session-sync push <peer> --user NAME`.
+  `ssh.user`, then `--user NAME` on `session-sync push`, `pull` or `sync`
+  (`session-sync all` uses the inventory).
 - **`db_path`** describes a machine's *own* database: its `hosts.<node_id>.db_path`, else the
   top-level `db_path`. Each side serves the database its own StudyLoop uses, so a client never
   chooses the remote file: a peer's `db_path` takes effect only in that peer's own config, and

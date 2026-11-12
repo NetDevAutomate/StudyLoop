@@ -600,7 +600,7 @@ session-query check-size                 # Check DB size against thresholds
 session-query profiles                   # Manage export profiles/templates
 session-sync push|pull|sync REMOTE       # Sync database across machines
                                           # REMOTE: memory.sync peer name (structured
-                                          # protocol; push takes --user), or for the
+                                          # protocol; --user NAME overrides the SSH user), or for the
                                           # legacy transport an endpoint name, user@host
                                           # (DB at ~/.config/studyloop/sessions.db),
                                           # or user@host:/path
