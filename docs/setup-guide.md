@@ -624,6 +624,8 @@ memory:
   `session-sync serve --peer <this node_id>` for that key.
 
 `session-sync endpoints` lists each peer with its addresses in try order and its resolved user.
+When a peer hangs up before answering, the error names it and what to check there; see
+[Troubleshooting](troubleshooting.md#session-sync-says-a-peer-ended-the-connection).
 
 ### Study Topics
 

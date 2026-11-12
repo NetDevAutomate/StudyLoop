@@ -34,6 +34,10 @@ def _object(pairs):
     return value
 
 
+class ConnectionEnded(ReplicaError):
+    """The other side closed the stream part-way through (or before) a frame."""
+
+
 class Frames:
     """Length-prefixed JSON frames over a pair of pipes, with an idle deadline.
 
@@ -83,7 +87,7 @@ class Frames:
             if not chunk:
                 if allow_eof and not result:
                     raise EOFError
-                raise ReplicaError(
+                raise ConnectionEnded(
                     "Replica connection ended before a complete response"
                 )
             result.extend(chunk)
@@ -153,6 +157,12 @@ class ProcessConnection:
         )
         self.sequence = 0
         self.before_send: Callable[[str, dict[str, Any]], None] | None = None
+        # Raised instead of the bare "ended" error when the remote hangs up
+        # before its first complete reply: nothing was negotiated, so the
+        # cause is its setup (forced command, grant, db_path), which the
+        # caller can name and this transport cannot.
+        self.handshake_hint: str | None = None
+        self._answered = False
 
     def call(self, operation, arguments):
         before_send = self.before_send
@@ -170,11 +180,17 @@ class ProcessConnection:
             if before_send
             else None,
         )
-        reply = self.frames.read()
-        while reply == _HEARTBEAT:
-            # The server is still inside the operation (a 700 MB commit takes
-            # minutes); each heartbeat has already moved the idle deadline.
+        try:
             reply = self.frames.read()
+            while reply == _HEARTBEAT:
+                # The server is still inside the operation (a 700 MB commit takes
+                # minutes); each heartbeat has already moved the idle deadline.
+                reply = self.frames.read()
+        except ConnectionEnded as exc:
+            if self._answered or self.handshake_hint is None:
+                raise
+            raise ReplicaError(self.handshake_hint) from exc
+        self._answered = True
         if (
             not isinstance(reply, dict)
             or set(reply) != {"sequence", "ok", "result"}

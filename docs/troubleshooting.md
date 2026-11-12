@@ -424,3 +424,40 @@ Each reason, and what to do:
 `instance_mismatch` otherwise, before it verifies anything. `prune` reporting every old session as
 skipped (not in the full database) means the full database is behind: something was captured after
 the last `sync-full`. Run `sync-full`, fix any refusal above, then `prune` again.
+
+## `session-sync` Says A Peer Ended The Connection
+
+`session-sync push`, `pull` or `sync` with a memory peer can stop with:
+
+```text
+macmini (your-user@192.168.1.12) ended the replica connection before completing the handshake. ...
+```
+
+The connection closed before the far side answered the first replica request, so nothing was
+transferred. The remote's own error does not travel back over the connection, so
+check these on the peer named in the message (`macmini` here, with `<this node>` standing for
+this machine's `memory.sync.node_id`):
+
+- **StudyLoop version.** The peer runs a StudyLoop that has the structured replication protocol
+  (`session-sync serve`). An older install has nothing to answer with.
+- **Forced command.** The `authorized_keys` line for this machine's replica key starts with
+  `command="/absolute/path/to/session-sync serve --peer <this node>"`. Without it, the key opens a
+  plain shell command that exits at once.
+- **Reciprocal grant.** The peer's config has `memory.sync.node_id` set to its own name and a
+  `memory.sync.peers.<this node>` grant. `serve` refuses a peer it has no grant for.
+- **`db_path`.** The peer's `memory.sync.hosts.<peer>.db_path` (or the top-level `db_path`), if
+  set, names the database its StudyLoop uses (`database.path`). `serve` refuses when they differ.
+
+A rejected SSH key or host key ends the connection the same way. Rule that out first with the
+same key, known-hosts file, user and address:
+
+```bash
+ssh -i ~/.ssh/studyloop_replica -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o UserKnownHostsFile=~/.ssh/studyloop_known_hosts -o HostKeyAlias=macmini \
+  your-user@192.168.1.12 true
+```
+
+It should log in without a password prompt or host-key warning and then exit, because the forced
+command refuses anything but the replica request. A `Permission denied` or `Host key verification
+failed` points at the key or the known-hosts entry instead. [Memory peers and the host
+inventory](setup-guide.md#memory-peers-and-the-host-inventory) describes the peer configuration.

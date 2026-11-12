@@ -451,6 +451,46 @@ def test_wire_deadline_is_idle_time_not_a_whole_connection_budget(replicas):
             peer.call("hello", {})
 
 
+def test_unanswered_handshake_carries_the_connection_hint():
+    """A remote that hangs up before any reply gets the caller's hint, not only "ended"."""
+    with closing(ProcessConnection([sys.executable, "-I", "-c", "pass"])) as peer:
+        peer.handshake_hint = "far side hung up; check it"
+        with pytest.raises(ReplicaError) as raised:
+            peer.call("hello", {})
+    assert str(raised.value) == "far side hung up; check it"
+    assert "ended before a complete response" in str(raised.value.__cause__)
+
+
+def test_unanswered_handshake_without_a_hint_keeps_the_plain_message():
+    with closing(ProcessConnection([sys.executable, "-I", "-c", "pass"])) as peer:
+        with pytest.raises(ReplicaError) as raised:
+            peer.call("hello", {})
+    assert str(raised.value) == "Replica connection ended before a complete response"
+
+
+def test_connection_ending_after_a_reply_is_not_a_handshake_failure():
+    """Once the remote has answered, a later hang-up is not blamed on its setup."""
+    code = (
+        "import os,struct,json,sys\n"
+        "def read(n):\n"
+        "    b=b''\n"
+        "    while len(b)<n:\n"
+        "        c=os.read(0,n-len(b))\n"
+        "        if not c: sys.exit(0)\n"
+        "        b+=c\n"
+        "    return b\n"
+        "size=struct.unpack('!I',read(4))[0]; req=json.loads(read(size))\n"
+        "body=json.dumps({'sequence':req['sequence'],'ok':True,'result':{}}).encode()\n"
+        "os.write(1,struct.pack('!I',len(body))+body)\n"
+    )
+    with closing(ProcessConnection([sys.executable, "-I", "-c", code])) as peer:
+        peer.handshake_hint = "check the far side"
+        assert peer.call("hello", {}) == {}
+        with pytest.raises(ReplicaError) as raised:
+            peer.call("bind", {})
+    assert str(raised.value) == "Replica connection ended before a complete response"
+
+
 def test_server_heartbeats_keep_a_long_operation_alive(replicas, monkeypatch):
     """A receiver that is working, not silent, must not be cut off by the client.
 

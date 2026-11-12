@@ -158,7 +158,35 @@ def command(config, peer, *, user=None):
 
 
 def connect(config, peer, *, user=None):
-    return ProcessConnection(command(config, peer, user=user))
+    argv = command(config, peer, user=user)
+    connection = ProcessConnection(argv)
+    connection.handshake_hint = handshake_hint(
+        peer,
+        user=argv[argv.index("-l") + 1],
+        host=argv[-2],
+        node=config["memory"]["sync"]["node_id"],
+    )
+    return connection
+
+
+def handshake_hint(peer, *, user, host, node):
+    """What to check on ``peer`` when it hangs up before answering the hello.
+
+    ``serve`` exits before reading a frame when the forced command is missing,
+    the grant is absent or db_path disagrees, and its stderr never reaches the
+    client, so the client names the likely causes instead.
+    """
+    return (
+        f"{peer} ({user}@{host}) ended the replica connection before completing "
+        f"the handshake. On {peer}, check that: StudyLoop is a version that "
+        "supports the structured replication protocol; the authorized_keys line "
+        "for this key has a forced command that runs "
+        f"`session-sync serve --peer {node}`; its config has a reciprocal "
+        f"memory.sync.peers.{node} grant; and its memory.sync db_path "
+        f"(hosts.{peer}.db_path, else db_path) names the database its StudyLoop "
+        "uses (database.path). A rejected SSH key or host key ends the "
+        "connection the same way."
+    )
 
 
 def require_forced_command():

@@ -219,6 +219,12 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- When a memory peer hangs up before answering, `session-sync push`, `pull` and `sync` no longer
+  stop at "Replica connection ended before a complete response". The error names the peer and the
+  address it reached, and lists what to check on that machine: a StudyLoop version with the
+  structured replication protocol, the `authorized_keys` forced command running
+  `session-sync serve --peer <this machine>`, its reciprocal `memory.sync.peers` grant, and that
+  its `db_path` names the database its StudyLoop uses.
 - `session-sync push macmini` (any bare host name) on a machine without `memory.sync` no longer
   shows the legacy-sync refusal that blames a remote path you never typed. It now says the name
   is not a configured memory peer and that `memory.sync` is missing from your config file. The

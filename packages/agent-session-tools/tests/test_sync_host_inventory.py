@@ -284,6 +284,59 @@ def test_no_db_path_anywhere_is_no_constraint(config, tmp_path):
     inventory.check_own_db(config, tmp_path / "anything.db")
 
 
+# -- handshake hint --------------------------------------------------------
+
+
+@pytest.fixture
+def hung_up(monkeypatch):
+    """ssh.connect builds its real argv, then a local process that exits at once
+    stands in for a remote that ends the connection; no network is used."""
+    import sys
+
+    from agent_session_tools.replication import wire
+
+    argvs = []
+
+    def connection(argv):
+        argvs.append(argv)
+        return wire.ProcessConnection([sys.executable, "-I", "-c", "pass"])
+
+    monkeypatch.setattr(ssh, "ProcessConnection", connection)
+    return argvs
+
+
+def test_remote_hang_up_before_the_handshake_names_the_host_and_checks(
+    config, probes, hung_up
+):
+    peer = ssh.connect(config, "macmini")
+    try:
+        with pytest.raises(ReplicaError) as raised:
+            peer.call("hello", {})
+    finally:
+        peer.close()
+    message = str(raised.value)
+    assert hung_up and target(hung_up[0]) == ("ataylor", "192.168.125.12")
+    assert "macmini (ataylor@192.168.125.12)" in message
+    assert "before completing the handshake" in message
+    assert "structured replication protocol" in message
+    assert "authorized_keys" in message
+    assert "session-sync serve --peer macbook" in message
+    assert "memory.sync.peers.macbook" in message
+    assert "db_path" in message
+
+
+def test_handshake_hint_uses_the_resolved_user_and_secondary_address(
+    config, probes, hung_up
+):
+    probes[1].add("192.168.125.12")
+    peer = ssh.connect(config, "macmini", user="other")
+    try:
+        with pytest.raises(ReplicaError, match=r"macmini \(other@192\.168\.125\.22\)"):
+            peer.call("hello", {})
+    finally:
+        peer.close()
+
+
 # -- CLI -------------------------------------------------------------------
 
 
