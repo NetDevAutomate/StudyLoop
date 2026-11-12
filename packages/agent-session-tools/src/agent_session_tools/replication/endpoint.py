@@ -9,7 +9,15 @@ from ..config_loader import get_db_path, load_config
 from ..context.provenance import Scope
 from ..context.store import _hash, _json, _now
 from . import fence, inventory, ledger, permissions
-from .policy import PeerPolicy, ReplicaError, _validate_hello, hello, open_read, state
+from .policy import (
+    PeerPolicy,
+    ReplicaError,
+    _validate_hello,
+    hello,
+    open_read,
+    same_grant,
+    state,
+)
 from .stream import Incoming, Outgoing
 
 SCOPES = tuple(s.value for s in Scope)
@@ -109,7 +117,7 @@ class Endpoint:
         if (
             self.barrier is None
             or self.barrier != self._control_digest()
-            or self._hello() != snapshot["plan"]["sender"]
+            or not same_grant(self._hello(), snapshot["plan"]["sender"])
         ):
             raise ReplicaError("Source or controls changed before transport release")
 
@@ -470,7 +478,11 @@ class Endpoint:
         from .policy import check_plan
 
         check_plan(plan, scope=scope)
-        if plan["sender"] != self._hello() or plan["receiver"]["node"] != self.peer:
+        current = self._hello()
+        if (
+            not same_grant(current, plan["sender"])
+            or plan["receiver"]["node"] != self.peer
+        ):
             raise ReplicaError("Unchanged check does not match current endpoints")
         with closing(open_read(self.path)) as conn:
             row = conn.execute(
@@ -483,8 +495,10 @@ class Endpoint:
                 return {"unchanged": False}
             offer, receipt = json.loads(row[0]), json.loads(row[1])
             old_receiver, receiver = offer["plan"]["receiver"], plan["receiver"]
+            # Compared with the live announcement, not the plan's: a body written
+            # since negotiation must not be shortcut as already shared.
             matched = (
-                offer["plan"]["sender"] == plan["sender"]
+                offer["plan"]["sender"] == current
                 and receipt.get("committed_state") == receiver["state"]
                 and {k: v for k, v in old_receiver.items() if k != "state"}
                 == {k: v for k, v in receiver.items() if k != "state"}

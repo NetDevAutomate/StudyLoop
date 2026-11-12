@@ -15,7 +15,7 @@ from ..context.lifecycle import compact, reconcile_local_retirements
 from ..context.provenance import Scope
 from ..context.store import ContextStore, _hash, _json, _now
 from .content import apply_in_transaction
-from .policy import PeerPolicy, ReplicaError, check_plan, hello, state
+from .policy import PeerPolicy, ReplicaError, check_plan, hello, same_grant, state
 from .retention import PeerContribution
 from .snapshot import MAX_BYTES, MAX_ROWS, _select, export_snapshot, export_staged
 from .staging import MAX_STAGED_ROWS
@@ -252,7 +252,7 @@ def _prepare_offer(path, config, plan, scope, factory):
         _projection(factory, path, config, plan, scope) as snapshot,
         _write(path) as conn,
     ):
-        if hello(conn, policy) != plan["sender"]:
+        if not same_grant(hello(conn, policy), plan["sender"]):
             raise ReplicaError("Sender state changed while preparing offer")
         from .permissions import current
 

@@ -15,7 +15,7 @@ from ..context import records
 from ..context.observations import ObservationStore
 from ..context.provenance import Scope
 from ..context.store import Access, ContextStore, _hash, _json
-from .policy import PeerPolicy, ReplicaError, check_plan, hello, open_read
+from .policy import PeerPolicy, ReplicaError, check_plan, hello, open_read, same_grant
 from .staging import Stage, StagedSnapshot
 
 MAX_ROWS = 100_000
@@ -408,7 +408,12 @@ def _export(path, config, plan, scope, *, staging=None):
 
         if current(conn, peer.peer, scope, "out")[1] != "granted":
             raise ReplicaError("Outgoing scope permission is withdrawn")
-        if hello(conn, peer) != plan["sender"]:
+        # This read is the first on ``conn`` and pins its WAL snapshot: every
+        # selection and body read below sees exactly this database state,
+        # whatever other local processes write meanwhile. Only the access
+        # generation is pinned to the plan; new bodies are tolerated here and
+        # judged by digest at release (policy.same_grant).
+        if not same_grant(hello(conn, peer), plan["sender"]):
             raise ReplicaError("Sender state changed after negotiation")
         rows, legacy = (
             collect(conn, peer.policy, scope)
@@ -443,9 +448,11 @@ def _export(path, config, plan, scope, *, staging=None):
                 )
         if PeerPolicy.from_config(config, peer.peer) != peer:
             raise ReplicaError("Sender configuration changed during snapshot selection")
-        # A separate fresh connection can observe reclassification during the read.
+        # A separate fresh connection can observe reclassification during the
+        # read; an unrelated body write (docs/issues/0005) is not a reason to
+        # discard a snapshot that is consistent by construction.
         with closing(open_read(path)) as monitor:
-            if hello(monitor, peer) != plan["sender"]:
+            if not same_grant(hello(monitor, peer), plan["sender"]):
                 raise ReplicaError("Sender access changed during snapshot selection")
         return result
     finally:

@@ -126,6 +126,31 @@ def hello(conn, policy: PeerPolicy):
     }
 
 
+def same_grant(current, pinned):
+    """True when two announcements of one node differ at most in ``state.content_revision``.
+
+    Every sender-side step of a transfer re-reads its own ``hello`` and compares
+    it with the plan it negotiated. Identity, peer, allowed scopes, projects, the
+    configuration digest, the database file and the access generation must all
+    be unchanged; any difference aborts the transfer. The content generation is
+    the one field this comparison ignores: every local body write (a
+    ``session-export`` hook, any ``session-db-mcp`` copy) bumps it, and most of
+    those writes touch nothing the offer carries (docs/issues/0005). A write that
+    does touch the offer is caught exactly, by the snapshot digest and manifest
+    the release re-export must reproduce (``ledger._release_content``), not
+    approximately by this counter. The snapshot itself is read inside one
+    transaction, so what is sent is always one consistent database state.
+    """
+
+    def pin(value):
+        if not isinstance(value, dict) or not isinstance(value.get("state"), dict):
+            return value
+        state = {k: v for k, v in value["state"].items() if k != "content_revision"}
+        return {**value, "state": state}
+
+    return pin(current) == pin(pinned)
+
+
 def _validate_hello(value, *, controls_only=False, historical=False):
     if not isinstance(value, dict) or set(value) != {
         "protocol",

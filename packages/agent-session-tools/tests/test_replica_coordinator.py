@@ -193,6 +193,116 @@ def test_other_scope_changes_invalidate_shortcut_without_exporting_that_scope(re
     assert count(replicas["b"], "new private work body") == 0
 
 
+def _write_during_selection(monkeypatch, db, statement, *, calls, only_call=None):
+    """Run ``statement`` on a second connection while the sender's read transaction is open.
+
+    ``snapshot.collect`` runs inside ``_export`` after the first read has pinned
+    the WAL snapshot, so a write here is exactly "another local process writes
+    during selection" (docs/issues/0005). A push exports twice (prepare, then
+    the release re-export); ``only_call`` restricts the write to one of them.
+    """
+    from agent_session_tools.replication import snapshot
+
+    original = snapshot.collect
+
+    def collect(conn, policy, scope, **kwargs):
+        rows = original(conn, policy, scope, **kwargs)
+        calls.append(statement)
+        if only_call is None or only_call == len(calls):
+            with ledger._write(db) as writer:
+                writer.execute(statement)
+        return rows
+
+    monkeypatch.setattr(snapshot, "collect", collect)
+
+
+def test_push_tolerates_unrelated_local_write_during_snapshot_selection(
+    replicas, monkeypatch
+):
+    """0005: a body written outside the offer while selecting must not abort the push."""
+    calls = []
+    _write_during_selection(
+        monkeypatch,
+        replicas["a"]["db"],
+        "INSERT INTO messages(id,session_id,role,content) VALUES "
+        "(hex(randomblob(8)),'codex_rollout-a-work','user','concurrent private work body')",
+        calls=calls,
+    )
+    a, b = local(replicas["a"]), local(replicas["b"])
+    result = coordinator.synchronize(a, b, direction="push")
+    # Both the prepare export and the release re-export ran with a writer racing them.
+    assert len(calls) == 2
+    assert result["transfers"][0]["committed"]
+    assert count(replicas["b"], "a_STAGE38_PERSONAL") == 1
+    assert count(replicas["b"], "concurrent private work body") == 0
+    assert count(replicas["a"], "concurrent private work body") == 2
+
+
+def test_push_tolerates_in_scope_write_after_selection_but_sends_the_selected_state(
+    replicas, monkeypatch
+):
+    """A write to the offered session after the release read pinned its snapshot is not sent.
+
+    The committed body is the one consistent state the selection read; the new
+    message is carried by the next push, which is not shortcut as unchanged.
+    """
+    calls = []
+    _write_during_selection(
+        monkeypatch,
+        replicas["a"]["db"],
+        "INSERT INTO messages(id,session_id,role,content) VALUES "
+        "('late','codex_rollout-a-personal','user','written after selection')",
+        calls=calls,
+        only_call=2,
+    )
+    a, b = local(replicas["a"]), local(replicas["b"])
+    result = coordinator.synchronize(a, b, direction="push")
+    assert result["transfers"][0]["committed"] and len(calls) == 2
+    assert count(replicas["b"], "a_STAGE38_PERSONAL") == 1
+    assert count(replicas["b"], "written after selection") == 0
+    monkeypatch.undo()
+    again = exchange(replicas, "push")
+    assert len(again["transfers"]) == 1 and not again["unchanged"]
+    assert count(replicas["b"], "written after selection") == 1
+
+
+def test_push_still_refuses_an_access_change_during_snapshot_selection(
+    replicas, monkeypatch
+):
+    """Only the content generation is tolerated; the access generation stays fatal."""
+    _write_during_selection(
+        monkeypatch,
+        replicas["a"]["db"],
+        "UPDATE context_access_state SET revision=revision+1 WHERE id=1",
+        calls=[],
+    )
+    a, b = local(replicas["a"]), local(replicas["b"])
+    with pytest.raises(ReplicaError, match="Sender access changed"):
+        coordinator.synchronize(a, b, direction="push")
+    assert count(replicas["b"], "a_STAGE38_PERSONAL") == 0
+
+
+def test_push_still_refuses_an_offered_row_changed_before_release(
+    replicas, monkeypatch
+):
+    """A write that touches the accepted offer between prepare and release aborts it."""
+    a, b = local(replicas["a"]), local(replicas["b"])
+    original = a._release
+
+    def change_then_release(offer):
+        with ledger._write(replicas["a"]["db"]) as conn:
+            conn.execute(
+                "INSERT INTO messages(id,session_id,role,content) VALUES "
+                "('raced','codex_rollout-a-personal','user','changed before release')"
+            )
+        return original(offer)
+
+    monkeypatch.setattr(a, "_release", change_then_release)
+    with pytest.raises(ReplicaError, match="Accepted snapshot changed before release"):
+        coordinator.synchronize(a, b, direction="push")
+    assert count(replicas["b"], "a_STAGE38_PERSONAL") == 0
+
+
 def test_content_revision_overflow_rolls_back_the_body_write(replicas):
     with ledger._write(replicas["a"]["db"]) as conn:
         conn.execute(
