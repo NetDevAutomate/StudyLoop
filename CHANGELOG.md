@@ -237,6 +237,14 @@ experience may change before `1.0.0`.
   1623 MB to 400 MB, the weights become a file mapping that every copy shares, and the
   embeddings are numerically identical (cosine 1.0). Bulk embedding in `session-maint embed`
   still uses the GPU where there is one.
+- `session-db-mcp` and the web server no longer load the query encoder at boot on a database
+  that has no vector index (no `sessions.vec.db` beside it, or an index with no vectors, which is
+  every machine that has not run `session-maint embed`). The semantic arm cannot run without the
+  index, so the boot-time warm bought nothing and cost about 300 MB per open harness session; the
+  measured footprint of one server after twenty searches drops from 385 MB to 90 MB. The warm now
+  reports `disabled` with the reason, a search on such a database stays lexical without
+  constructing the encoder, and a database with a populated index still warms at boot so the
+  first search does not pay the load.
 - `session-sync push` and `pull` between two machines that an earlier legacy SQL sync had already
   copied sessions between no longer fail as a whole. The push was refused at commit
   (`Divergent sessions identity`, 212 of 284 shared sessions differed only in exporter-derived

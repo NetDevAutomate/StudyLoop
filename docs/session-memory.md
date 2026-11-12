@@ -94,7 +94,10 @@ embedded, set `semantic_search.hybrid: true` in `config.yaml` (or export
 `STUDYLOOP_RETRIEVAL_MODE=hybrid`) to fuse the semantic arm into
 `session_search`/`session-query`. Every result's `retrieval_status.mode` is
 `"hybrid"` when both arms ran and were fused, `"lexical"` otherwise (the
-`note` field says why when hybrid was asked for but could not run).
+`note` field says why when hybrid was asked for but could not run). Until
+`session-maint embed` has built the vector index, `session-db-mcp` and the web
+server do not load the query encoder at all: search stays lexical and each
+server process stays small instead of holding a model it cannot use.
 
 ## Find useful history
 

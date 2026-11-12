@@ -120,7 +120,14 @@ every surface.
 single-flight factory `retrieval._encoder()` uses, so a search racing the
 warm shares one construction. `retrieval.encoder_warm_status()` reports
 `cold`/`warming`/`warm`/`failed`/`disabled` + model + elapsed; lane A4 renders
-it as a phase indicator.
+it as a phase indicator. The warm runs only when the live database's sidecar
+can answer a KNN (`embedding_store.index_available`: `sessions.vec.db`
+exists and its `vec0` table holds at least one vector). Without one the
+semantic arm can never run, so the warm reports `disabled` with the reason
+instead of loading ~300 MB of weights per process; the semantic arm makes the
+same check before constructing the encoder, so lexical search on an
+un-indexed database runs with no encoder in memory. `session-maint embed`
+builds the index; the next server start warms.
 
 **2026-09-15 addendum (lane A4, council D-8/D-10): what the load indicator
 means.** When a load makes you wait, the tooling says which PHASE it is in —
