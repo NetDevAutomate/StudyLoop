@@ -19,6 +19,8 @@ may come from the inventory.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 
 import pytest
 from typer.testing import CliRunner
@@ -115,6 +117,41 @@ def test_secondary_is_used_when_primary_is_unreachable(config, probes, capsys):
     assert target(argv)[1] == "192.168.125.22"
     assert seen == [("192.168.125.12", 22), ("192.168.125.22", 22)]
     assert "192.168.125.22" in capsys.readouterr().err
+
+
+def test_inventory_hosts_pin_the_host_key_under_the_peer_name(config, probes):
+    """One known_hosts entry keyed by the peer name covers both addresses."""
+    _, down = probes
+    primary = ssh.command(config, "macmini")
+    down.add("192.168.125.12")
+    secondary = ssh.command(config, "macmini")
+    for argv in (primary, secondary, ssh.command(config, "xps9510")):
+        assert argv[argv.index("--") - 1].startswith("HostKeyAlias=")
+    assert "HostKeyAlias=macmini" in primary and "HostKeyAlias=macmini" in secondary
+    assert "HostKeyAlias=xps9510" in ssh.command(config, "xps9510")
+
+
+@pytest.mark.skipif(not os.access("/usr/bin/ssh", os.X_OK), reason="needs OpenSSH")
+def test_openssh_looks_up_the_secondary_address_under_the_peer_name(config, probes):
+    """`ssh -G` resolves the real argv: the key lookup is keyed by peer name."""
+    _, down = probes
+    down.add("192.168.125.12")
+    argv = ssh.command(config, "macmini")
+    resolved = subprocess.run(
+        [argv[0], "-G", *argv[1:-1]],  # -G prints the config and never connects.
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert "hostname 192.168.125.22" in resolved
+    assert "hostkeyalias macmini" in resolved
+    assert "stricthostkeychecking true" in resolved
+
+
+def test_explicit_ssh_host_keeps_its_existing_known_hosts_lookup(config, probes):
+    config["memory"]["sync"]["peers"]["macmini"]["ssh"]["host"] = "10.0.0.5"
+    argv = ssh.command(config, "macmini")
+    assert not any(a.startswith("HostKeyAlias=") for a in argv)
 
 
 def test_primary_reachable_is_never_followed_by_a_secondary_probe(config, probes):

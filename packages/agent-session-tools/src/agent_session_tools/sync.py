@@ -1379,7 +1379,7 @@ def pull(
     if _structured(remote, db, tier, "pull"):
         return
     local_db = _local_db_for_tier(tier, db)
-    legacy_guard.check_path(local_db)
+    _check_legacy(remote, local_db)
     host, remote_db = _resolve_remote(remote, tier)
 
     console.print(f"[bold]Pulling from:[/bold] {remote}")
@@ -1528,7 +1528,7 @@ def push(
     if _structured(remote, db, tier, "push", user=user):
         return
     local_db = _local_db_for_tier(tier, db)
-    legacy_guard.check_path(local_db)
+    _check_legacy(remote, local_db)
     host, remote_db = _resolve_remote(remote, tier)
 
     console.print(f"[bold]Pushing to:[/bold] {remote}")
@@ -1635,7 +1635,7 @@ def sync(
     if _structured(remote, db, tier, "sync"):
         return
     local_db = _local_db_for_tier(tier, db)
-    legacy_guard.check_path(local_db)
+    _check_legacy(remote, local_db)
     host, remote_db = _resolve_remote(remote, tier)
 
     console.print(f"[bold]Syncing with:[/bold] {remote}")
@@ -1915,6 +1915,26 @@ def endpoints() -> None:
         )
 
     console.print(table)
+
+
+def _check_legacy(remote, local_db):
+    """The legacy guard, with a memory.sync hint when a bare name was typed.
+
+    A bare name owned by a legacy ``hosts``/``endpoints`` entry keeps its old
+    route. The guard's fixed refusal talks about remote paths, which reads as
+    nonsense to someone who typed a host name, so name the way forward.
+    """
+    try:
+        legacy_guard.check_path(local_db)
+    except legacy_guard.LegacySyncRefused as exc:
+        if "@" in remote or ":" in remote:
+            raise
+        raise legacy_guard.LegacySyncRefused(
+            f"{exc} '{remote}' is a legacy hosts/endpoints entry; to replicate "
+            f"protected memory with it, add memory.sync.node_id, "
+            f"memory.sync.hosts.{remote} and a memory.sync.peers.{remote} grant "
+            f"to {get_config_file()}."
+        ) from exc
 
 
 def _structured(peer, db, tier, direction, *, user=None):

@@ -33,14 +33,14 @@ def _reachable(host, port):
 def _resolve_host(config, peer, raw, port):
     """Explicit ssh.host, else the inventory's primary, then secondary address."""
     if "host" in raw:
-        return _valid_host(raw["host"])
+        return _valid_host(raw["host"]), False
     candidates = [_valid_host(a) for a in inventory.addresses(config, peer)]
     if not candidates:
         raise ReplicaError(
             f"Peer {peer} needs ssh.host or memory.sync.hosts.{peer}.ip_address"
         )
     if len(candidates) == 1:
-        return candidates[0]  # ssh's own ConnectTimeout reports a single address.
+        return candidates[0], True  # ssh's ConnectTimeout reports one address.
     for index, address in enumerate(candidates):
         if _reachable(address, port):
             if index:
@@ -49,7 +49,7 @@ def _resolve_host(config, peer, raw, port):
                     f"using secondary {address}",
                     file=sys.stderr,
                 )
-            return address
+            return address, True
     raise ReplicaError(
         f"Peer {peer}: every inventory address is unreachable on port {port} "
         f"({', '.join(candidates)})"
@@ -60,7 +60,7 @@ def command(config, peer, *, user=None):
     """The fixed SSH argv for ``peer``.
 
     Host: ssh.host, else memory.sync.hosts.<peer>.ip_address (primary, then
-    secondary). User, lowest to highest precedence: memory.sync.username,
+    secondary), verified against the known_hosts entry named ``peer``. User, lowest to highest precedence: memory.sync.username,
     hosts.<peer>.username, ssh.user, the ``user`` argument (CLI --user).
     """
     PeerPolicy.from_config(config, peer, controls_only=True)
@@ -101,7 +101,11 @@ def command(config, peer, *, user=None):
             )
         paths.append(str(path))
     # Probe only once the grant is known to be complete: no network on bad config.
-    host = _resolve_host(config, peer, raw, port)
+    host, from_inventory = _resolve_host(config, peer, raw, port)
+    # An inventory host has several addresses but one host key: look it up under
+    # the peer name (a validated identity), so the secondary still verifies.
+    # Explicit ssh.host keeps its existing known_hosts lookup by host.
+    alias = ["-o", f"HostKeyAlias={peer}"] if from_inventory else []
     quoted_known_hosts = paths[1].replace("\\", "\\\\").replace('"', '\\"')
     return [
         "/usr/bin/ssh",
@@ -146,6 +150,7 @@ def command(config, peer, *, user=None):
         "ServerAliveInterval=10",
         "-o",
         "ServerAliveCountMax=2",
+        *alias,
         "--",
         host,
         MARKER,

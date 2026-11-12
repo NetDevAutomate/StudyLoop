@@ -63,6 +63,27 @@ def test_bare_peer_name_without_memory_sync_never_reaches_legacy_path(
     assert not text.startswith(legacy.MESSAGE)
 
 
+@pytest.mark.parametrize("operation", ["push", "pull", "sync"])
+def test_bare_name_owned_by_a_legacy_endpoint_names_memory_sync_on_refusal(
+    migrated_db, monkeypatch, operation
+):
+    """A legacy `endpoints`/`hosts` entry keeps its route, but the refusal on a
+    protected database must point at memory.sync, not at a remote path."""
+    conn, path = migrated_db
+    protect(conn)
+    monkeypatch.setattr(sync, "_resolve_remote", no_process)
+    monkeypatch.setattr(
+        sync, "get_endpoints", lambda config: {"macmini": {"host": "192.0.2.1"}}
+    )
+    result = CliRunner().invoke(sync.app, [operation, "macmini", "--db", str(path)])
+    assert result.exit_code != 0
+    assert isinstance(result.exception, legacy.LegacySyncRefused), result.exception
+    text = str(result.exception)
+    assert text.startswith(legacy.MESSAGE) and "Protected rows found" in text
+    assert "'macmini' is a legacy hosts/endpoints entry" in text
+    assert "memory.sync.peers.macmini" in text
+
+
 def test_main_reports_the_bare_peer_refusal_without_a_traceback(
     migrated_db, monkeypatch, capsys
 ):
