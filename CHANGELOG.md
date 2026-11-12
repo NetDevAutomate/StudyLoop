@@ -9,6 +9,13 @@ experience may change before `1.0.0`.
 
 ### Added
 
+- `session-sync push <hostname>` finds the machine in a host inventory under `memory.sync`
+  (`username`, `db_path` and `hosts.<name>.ip_address.primary`/`secondary`) and runs the
+  structured replication protocol. It tries the primary address and falls back to the secondary
+  when the primary does not answer on the SSH port. The SSH user can be set at the top, per host,
+  in the peer's `ssh.user`, or with `push --user`. Each machine's `db_path` must name the
+  database StudyLoop actually uses there, or replication is refused. Each peer still needs its
+  explicit `memory.sync.peers` grant (scopes, key and known-hosts file).
 - `session-export` imports KiroCrew transcripts as the export-only source `kirocrew`
   (`--sources kirocrew`, `--kirocrew-only`). It reads `~/.kiro/crew/sessions/*.jsonl` (or
   `$KIROCREW_HOME/sessions/`), merges compacted turns back from the `archive/` segments, stores
@@ -208,6 +215,11 @@ experience may change before `1.0.0`.
   until then it prints this notice and otherwise behaves as before.
 
 ### Fixed
+
+- `session-sync push macmini` (any bare host name) on a machine without `memory.sync` no longer
+  shows the legacy-sync refusal that blames a remote path you never typed. It now says the name
+  is not a configured memory peer and that `memory.sync` is missing from your config file. The
+  `user@host:/path` form is still refused for databases that hold captured memory.
 
 - **Session start no longer writes to `~/.claude/settings.json`.** Every session (and every
   test that set one up) added a `projects[<dir>].hasTrustDialogAccepted` entry there to

@@ -563,6 +563,54 @@ session-sync sync work-macbook
 session-sync endpoints            # list all remote hosts
 ```
 
+These top-level `hosts` drive the legacy SQL transport only. A database that holds captured
+memory refuses that transport; use memory peers (below) instead.
+
+#### Memory peers and the host inventory
+
+Captured memory moves between machines only through the structured replication protocol, which
+`session-sync push|pull|sync <name>` uses when `memory.sync` names the peer. A `user@host:/path`
+argument is never accepted for it. The inventory lives under `memory.sync`, beside the per-peer
+grants:
+
+```yaml
+memory:
+  sync:
+    node_id: macbook                          # this machine's peer name
+    username: your-user                       # default SSH user for every host
+    db_path: ~/.config/studyloop/sessions.db  # default database of each machine
+    hosts:
+      macmini:
+        ip_address:
+          primary: 192.168.1.12               # tried first
+          secondary: 192.168.1.22             # used when the primary is unreachable
+      laptop:
+        ip_address: {primary: 192.168.1.15}
+        username: other-user                  # per-host override
+    peers:
+      macmini:
+        allowed_scopes: [personal]
+        ssh:
+          identity_file: ~/.ssh/studyloop_replica   # absolute path after ~ expansion
+          known_hosts: ~/.ssh/studyloop_known_hosts
+```
+
+- **Host.** `ssh.host` if the grant sets one; otherwise `hosts.<peer>.ip_address.primary`, then
+  `secondary`. With two addresses `session-sync` checks that the SSH port accepts a TCP
+  connection before choosing; one address is passed straight to `ssh`.
+- **User**, lowest to highest precedence: `memory.sync.username`, `hosts.<peer>.username`,
+  `ssh.user`, then `session-sync push <peer> --user NAME`.
+- **`db_path`** describes a machine's *own* database: its `hosts.<node_id>.db_path`, else the
+  top-level `db_path`. Each side serves the database its own StudyLoop uses, so a client never
+  chooses the remote file. When `db_path` names a different file from the one StudyLoop uses
+  (`database.path`), replication is refused. `--db` selects a local database and skips that check.
+- **The grant is explicit.** A host listed only in `hosts` is not a peer: it needs a
+  `peers.<name>` entry with `allowed_scopes`, `ssh.identity_file` and `ssh.known_hosts`, and the
+  far side needs the reciprocal grant plus an `authorized_keys` forced command that runs
+  `session-sync serve --peer <this node_id>` for that key.
+
+`session-sync endpoints` lists each peer with its addresses in try order and its resolved user.
+
 ### Study Topics
 
 ```yaml
