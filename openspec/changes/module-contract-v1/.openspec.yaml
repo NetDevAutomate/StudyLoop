@@ -1,2 +1,10 @@
 schema: spec-driven
 created: 2026-10-04
+# Read by scripts/check-release-consistency.py (validate_openspec_changes_shipped):
+# a change with commits since the last tag must be archived or carry a reason here.
+# `x-deferred` is this repository's release-gate key (see module-registry-v1 for the rationale).
+x-deferred: >-
+  In progress: 39 of 50 tasks done; the 11 remaining tasks do not ship in the next release.
+  The commits since the last archive only split overlong ADDED requirements in the delta
+  specs and wire spec-check into release-check; no module-contract behaviour lands until
+  the remaining tasks are complete. Deferred 2026-11-12 by the owner.
