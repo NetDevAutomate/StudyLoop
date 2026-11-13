@@ -568,7 +568,7 @@ copy (`the next export re-creates this copy`; `--force` evicts anyway). `--keep`
 
 A kiro-cli conversation that continued after its project directory was renamed used to be
 exported from the old directory's last message, so each machine held a different half. Before
-resolving such a session, update StudyLoop and run `session-export --sources kiro_cli` on the
+resolving such a session, update StudyLoop and run `session-export --sources kiro` on the
 machine where the conversation lives; the re-export completes the conversation under the newest
 directory without changing the ids of the messages it already had. Then resolve the other
 machine's copy.
