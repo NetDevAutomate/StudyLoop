@@ -2082,6 +2082,98 @@ def replica_resolve(
     console.print_json(data=result)
 
 
+OLDER_PEER = "peer runs an older StudyLoop; reinstall it with ./scripts/install.sh --tools-only first"
+
+
+def _connect_remote(config, peer, user):
+    """The replica connection to ``peer``; tests swap in an in-process endpoint."""
+    from .replication import ssh
+
+    return ssh.connect(config, peer, user=user)
+
+
+@app.command("forks")
+def replica_forks(
+    peer: Annotated[str, typer.Argument(help="Configured memory peer to compare with")],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output", help="Decision sheet path (default forks-PEER.md here)"
+        ),
+    ] = None,
+    db: Annotated[Path | None, typer.Option("--db")] = None,
+    user: Annotated[
+        str | None, typer.Option("--user", help="SSH user on the peer")
+    ] = None,
+) -> None:
+    """Write a decision sheet for the sessions both sides refuse to merge.
+
+    Reads the peer's copy through the read-only fork_digest operation: hashes,
+    roles, timestamps and a 60-character excerpt travel, never message bodies.
+    """
+    from contextlib import closing
+
+    from .replication import forks, resolve
+    from .replication.endpoint import Endpoint
+    from .replication.policy import ReplicaError, open_read
+
+    config = load_config()
+    with closing(Endpoint(peer, db=db)) as local:
+        local.check()
+        local_name = local.policy.node
+        with closing(open_read(local.path)) as conn:
+            ids = resolve.refused_session_ids(conn, peer)
+            if not ids:
+                console.print(
+                    f"no refused sessions recorded for {peer}; run session-sync sync {peer} first"
+                )
+                return
+            refused_as = forks.refused_directions(conn, peer)
+            local_digest = forks.digest(conn, ids)
+        with closing(_connect_remote(config, peer, user)) as remote:
+            remote.before_send = local.before_remote_send
+            local_hello, remote_hello = (
+                local.call("hello", {}),
+                remote.call("hello", {}),
+            )
+            local.call("bind", {"remote": remote_hello})
+            remote.call("bind", {"remote": local_hello})
+            try:
+                peer_digest = remote.call("fork_digest", {"ids": ids})
+            except ReplicaError as exc:
+                message = str(exc)
+                if (
+                    "Unsupported replica operation" in message
+                    or "refused fork_digest" in message
+                ):
+                    raise ReplicaError(f"{message}: {OLDER_PEER}") from exc
+                raise
+    if not isinstance(peer_digest, dict):
+        raise ReplicaError("Invalid fork digest from the peer")
+    rows = forks.classify(
+        local_digest, peer_digest, local_name, peer, refused_as=refused_as
+    )
+    paths = forks.write(rows, output or Path(f"forks-{peer}.md"), local_name, peer)
+    labels = {"peer": 0, "local": 0, "manual": 0}
+    for row in rows:
+        labels[row["recommend"]] += 1
+    console.print_json(
+        data={
+            "peer": peer,
+            "local": local_name,
+            "refused_sessions": len(rows),
+            "recommend": {
+                f"keep {peer}": labels["peer"],
+                f"keep {local_name}": labels["local"],
+                "manual": labels["manual"],
+            },
+            "sheet": str(paths["sheet"]),
+            "resolve_local": str(paths["resolve_local"]),
+            "resolve_peer": str(paths["resolve_peer"]),
+        }
+    )
+
+
 def main() -> None:
     """Entry point for session-sync CLI."""
     from .replication.policy import ReplicaError

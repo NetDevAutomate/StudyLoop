@@ -169,6 +169,7 @@ class Endpoint:
             "stream_receive": {"offer_id", "chunk"},
             "stream_commit": {"offer_id"},
             "stream_close": set(),
+            "fork_digest": {"ids"},
         }
         if (
             not isinstance(operation, str)
@@ -245,6 +246,22 @@ class Endpoint:
                 ]
                 for direction in ("in", "out")
             }
+
+    def _fork_digest(self, ids):
+        """Read-only digest of refused sessions; no controls barrier, like ``heads``.
+
+        Answers only for ids this replica's latest receipts for the peer name
+        as refused, so a peer learns nothing it has not already been refused on.
+        """
+        from . import forks
+        from .resolve import refused_session_ids
+
+        ids = forks.validate_ids(ids, limit=ledger.MAX_ROWS)
+        with closing(open_read(self.path)) as conn:
+            refused = set(refused_session_ids(conn, self.peer))
+            if not set(ids) <= refused:
+                raise ReplicaError(forks.REFUSED_ONLY)
+            return forks.digest(conn, ids)
 
     def _outgoing_next(self, after):
         if after is not None and (not isinstance(after, str) or len(after) != 64):
