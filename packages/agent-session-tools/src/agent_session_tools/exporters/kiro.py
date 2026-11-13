@@ -12,6 +12,8 @@ nested structure — each item has ``user``, ``assistant``, and
 User text lives at   ``msg["user"]["content"]["Prompt"]["prompt"]``.
 Assistant prose uses ``ToolUse.content`` or ``Response.content``.
 Both dict-shaped history entries and older turn-pair lists are supported.
+A conversation continued after its directory was renamed is exported from the
+newest ``conversations_v2`` key, and ``project_path`` follows that key.
 """
 
 import hashlib
@@ -169,12 +171,22 @@ class KiroCliExporter:
             ]
             # v1 can contain conversations absent from v2. Prefer v2 only
             # for duplicate conversation IDs, rather than ignoring all v1.
+            # Within v2 a conversation continued after its directory was
+            # renamed has one row per key; the newest (greatest updated_at)
+            # row wins, so the first-seen set below keeps the full history.
             seen: set[str] = set()
+            queries = {
+                "conversations_v2": (
+                    "SELECT * FROM conversations_v2 "
+                    "ORDER BY updated_at DESC, length(value) DESC, key"
+                ),
+                "conversations": "SELECT * FROM conversations",
+            }
             rows = (
                 (table == "conversations_v2", row)
                 for table in ("conversations_v2", "conversations")
                 if table in tables
-                for row in kiro_conn.execute(f"SELECT * FROM {table}")  # noqa: S608
+                for row in kiro_conn.execute(queries[table])
             )
             for use_v2, row in rows:
                 project_path = row["key"]

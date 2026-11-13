@@ -15,7 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from agent_session_tools.exporters.kiro import KiroCliExporter, _extract_text
+from agent_session_tools.exporters.kiro import (
+    KiroCliExporter,
+    _epoch_ms_to_iso,
+    _extract_text,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -776,3 +780,92 @@ def test_native_position_stabilizes_repeated_text_with_retained_history(
         )
     ]
     assert repeated == after
+
+
+def _renamed_histories() -> tuple[list[dict], list[dict]]:
+    """Two entries under the old key; the same two plus two more under the new."""
+    old = [
+        _make_entry(user_prompt="First question", assistant_text="First answer"),
+        _make_entry(user_prompt="Second question", assistant_text="Second answer"),
+    ]
+    new = old + [
+        _make_entry(user_prompt="Third question", assistant_text="Third answer"),
+        _make_entry(user_prompt="Fourth question", assistant_text="Fourth answer"),
+    ]
+    return old, new
+
+
+def test_renamed_directory_exports_the_newest_key(kiro_db, migrated_db, monkeypatch):
+    """A conversation continued after its directory was renamed is exported in
+    full from the row with the greatest updated_at; project_path follows it."""
+    monkeypatch.setattr("agent_session_tools.exporters.kiro.KIRO_DB", kiro_db)
+    old, new = _renamed_histories()
+    _insert_v2(
+        kiro_db,
+        "/old/name",
+        _make_conversation("conv-renamed", old),
+        updated_at=1766936938000,
+    )
+    _insert_v2(
+        kiro_db,
+        "/new/name",
+        _make_conversation("conv-renamed", new),
+        updated_at=1766936947000,
+    )
+    conn, _ = migrated_db
+    stats = KiroCliExporter().export_all(conn)
+    assert stats.added == 1
+    session = conn.execute(
+        "SELECT project_path, updated_at FROM sessions WHERE id='kiro_conv-renamed'"
+    ).fetchone()
+    assert session["project_path"] == "/new/name"
+    assert session["updated_at"] == _epoch_ms_to_iso(1766936947000)
+    roles = [
+        row[0]
+        for row in conn.execute(
+            "SELECT role FROM messages WHERE session_id='kiro_conv-renamed'"
+        )
+    ]
+    assert len(roles) == 8
+    assert roles.count("user") == 4
+    assert roles.count("assistant") == 4
+
+
+def test_reexport_of_renamed_directory_keeps_prefix_ids_and_adds_only_the_tail(
+    kiro_db, migrated_db, monkeypatch
+):
+    monkeypatch.setattr("agent_session_tools.exporters.kiro.KIRO_DB", kiro_db)
+    old, new = _renamed_histories()
+    _insert_v2(
+        kiro_db,
+        "/old/name",
+        _make_conversation("conv-renamed", old),
+        updated_at=1766936938000,
+    )
+    conn, _ = migrated_db
+    exporter = KiroCliExporter()
+    assert exporter.export_all(conn).added == 1
+    query = (
+        "SELECT id, role, content, seq FROM messages "
+        "WHERE session_id='kiro_conv-renamed' ORDER BY seq"
+    )
+    before = [tuple(row) for row in conn.execute(query)]
+    assert len(before) == 4
+
+    _insert_v2(
+        kiro_db,
+        "/new/name",
+        _make_conversation("conv-renamed", new),
+        updated_at=1766936947000,
+    )
+    stats = exporter.export_all(conn, incremental=True)
+    assert stats.updated == 1
+    after = [tuple(row) for row in conn.execute(query)]
+    assert len(after) == 8
+    assert after[:4] == before
+    duplicates = conn.execute(
+        "SELECT role, content, seq, count(*) FROM messages "
+        "WHERE session_id='kiro_conv-renamed' GROUP BY 1,2,3 HAVING count(*)>1"
+    ).fetchall()
+    assert duplicates == []
+    assert exporter.export_all(conn, incremental=True).skipped == 1
