@@ -233,10 +233,12 @@ experience may change before `1.0.0`.
   is the newest directory.
 - `session-export` of a Kiro CLI session no longer keeps a twin of each message left by the
   pre-November SQL sync. Those copies carried no position metadata and shared a `seq` with the
-  row the current exporter writes, so every re-export kept both. A re-export now drops the
-  unpositioned copy and keeps the positioned row and its id; a copy that an evidence row still
-  cites is left in place. Rows that do not share a position with an exported message are kept
-  as before.
+  row the current exporter writes, so every re-export kept both. A re-export now drops an
+  unpositioned row only when a positioned row already holds the same `seq` with the same role
+  and text, and keeps the positioned row and its id. An unpositioned row with different text,
+  including prose that kiro-cli compaction shifted onto a reused `seq`, and any row whose `seq`
+  is empty are kept as before. A copy that an evidence row still cites is left in place and
+  counted; `session-export` prints the count as `copies:` when it is not zero.
 - `session-sync push` no longer aborts with `Sender access changed during snapshot selection`
   because another local process (a `session-export` hook, an open harness's `session-db-mcp`)
   wrote to the database while the push was selecting what to send. The sender reads its whole

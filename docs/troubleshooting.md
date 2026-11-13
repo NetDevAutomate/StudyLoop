@@ -576,10 +576,16 @@ machine's copy.
 
 If a kiro-cli session on one machine shows more message rows than distinct `seq` values, the
 extra rows are copies the old SQL sync brought in from another machine's export: they have no
-position metadata and sit on the same `seq` as the row the current exporter writes. Update
-StudyLoop and run `session-export --sources kiro` there; the re-export drops each such copy
-and keeps the positioned row with its id. A copy that an evidence row cites is kept. Rows on a
-`seq` the export does not write are never touched.
+position metadata and sit on the same `seq`, with the same role and text, as the row the
+current exporter writes. Update StudyLoop and run `session-export --sources kiro` there; the
+re-export drops each such copy and keeps the positioned row with its id. A copy that an
+evidence row cites is kept, and the export reports how many under `copies:`, so a residual
+after the re-export is either that count or a row whose text differs from the positioned
+row's. Rows with different text, and rows with no `seq`, are never touched.
+
+Run the re-export on every machine that holds the session before the next `session-sync
+pull`: a pull inserts message rows the receiver lacks, so a peer that still has the copies
+would put them back. Re-exporting there first removes them at the source.
 
 ## `session-sync` Says The Accepted Snapshot Changed Before Release
 
