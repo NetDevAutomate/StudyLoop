@@ -869,3 +869,71 @@ def test_reexport_of_renamed_directory_keeps_prefix_ids_and_adds_only_the_tail(
     ).fetchall()
     assert duplicates == []
     assert exporter.export_all(conn, incremental=True).skipped == 1
+
+
+def test_reexport_drops_legacy_twin_rows_that_share_a_seq_with_positioned_rows(
+    kiro_db, migrated_db, monkeypatch
+):
+    """A metadata-less row left by the legacy SQL sync that shares a seq with a
+    positioned row (``kiro_source_position``) is dropped on re-export; the
+    positioned row keeps its id and the new tail arrives without twins."""
+    monkeypatch.setattr("agent_session_tools.exporters.kiro.KIRO_DB", kiro_db)
+    old, new = _renamed_histories()
+    _insert_v2(
+        kiro_db,
+        "/project",
+        _make_conversation("conv-twins", old),
+        updated_at=1766936938000,
+    )
+    conn, _ = migrated_db
+    exporter = KiroCliExporter()
+    assert exporter.export_all(conn).added == 1
+    query = (
+        "SELECT id, role, content, seq FROM messages "
+        "WHERE session_id='kiro_conv-twins' ORDER BY seq, id"
+    )
+    positioned = [tuple(row) for row in conn.execute(query)]
+    assert len(positioned) == 4
+    # Legacy copies: same role, content and seq, no metadata, their own ids.
+    for message_id, role, content, seq in positioned:
+        conn.execute(
+            "INSERT INTO messages(id,session_id,role,content,seq,metadata,timestamp) "
+            "VALUES (?,?,?,?,?,NULL,?)",
+            (
+                f"legacy-{message_id}",
+                "kiro_conv-twins",
+                role,
+                content,
+                seq,
+                "2026-03-07T13:49:37.105000+00:00",
+            ),
+        )
+    conn.commit()
+    assert len(conn.execute(query).fetchall()) == 8
+
+    with sqlite3.connect(kiro_db) as source:
+        source.execute("DELETE FROM conversations_v2")
+    _insert_v2(
+        kiro_db,
+        "/project",
+        _make_conversation("conv-twins", new),
+        updated_at=1766936947000,
+    )
+    stats = exporter.export_all(conn, incremental=True)
+    assert stats.updated == 1
+    assert stats.errors == 0
+    after = [tuple(row) for row in conn.execute(query)]
+    assert after[:4] == positioned
+    assert len(after) == 8
+    counts = conn.execute(
+        "SELECT count(*), count(DISTINCT seq) FROM messages "
+        "WHERE session_id='kiro_conv-twins'"
+    ).fetchone()
+    assert tuple(counts) == (8, 8)
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM messages WHERE id LIKE 'legacy-%'"
+        ).fetchone()[0]
+        == 0
+    )
+    assert exporter.export_all(conn, incremental=True).skipped == 1

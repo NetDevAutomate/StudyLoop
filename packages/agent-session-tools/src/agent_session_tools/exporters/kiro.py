@@ -257,8 +257,12 @@ class KiroCliExporter:
                 # Retain IDs for unchanged evidence, including repeated text.
                 previous_ids: dict[tuple[str, str], deque[str]] = defaultdict(deque)
                 positioned_ids: dict[tuple[int, str, str], str] = {}
+                # Rows without a kiro_source_position came from an older
+                # exporter or the legacy SQL sync; one sharing a seq with a
+                # positioned row is a twin of it and is dropped on re-export.
+                unpositioned_by_seq: dict[int, list[str]] = defaultdict(list)
                 for old in conn.execute(
-                    "SELECT id, role, content, metadata FROM messages WHERE session_id = ? ORDER BY seq, id",
+                    "SELECT id, role, content, metadata, seq FROM messages WHERE session_id = ? ORDER BY seq, id",
                     (session_id,),
                 ):
                     previous_ids[(old["role"], old["content"])].append(old["id"])
@@ -275,6 +279,8 @@ class KiroCliExporter:
                         positioned_ids.setdefault(
                             (position, old["role"], old["content"]), old["id"]
                         )
+                    elif isinstance(old["seq"], int):
+                        unpositioned_by_seq[old["seq"]].append(old["id"])
                 reserved_ids = set(positioned_ids.values())
                 used_ids: set[str] = set()
                 messages = []
@@ -347,6 +353,12 @@ class KiroCliExporter:
                         )
 
                 if messages or native.sources:
+                    superseded = [
+                        message_id
+                        for message in messages
+                        for message_id in unpositioned_by_seq.get(message["seq"], [])
+                        if message_id not in used_ids
+                    ]
                     session_data = {
                         "id": session_id,
                         "native_sources": native.sources,
@@ -370,6 +382,7 @@ class KiroCliExporter:
                             }
                         ),
                         "replace_messages": True,
+                        "superseded_message_ids": superseded,
                     }
                     batch.append(session_data)
                     batch_messages.extend(messages)

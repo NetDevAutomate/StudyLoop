@@ -194,6 +194,17 @@ def commit_batch(
                         + message_id
                     )
                 conn.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+            # An exporter may name rows it has matched to a position already
+            # held by another row of the same session (twins left by an older
+            # exporter or the legacy SQL sync). They go unless evidence cites
+            # them, in which case the twin is kept rather than failing the batch.
+            for message_id in session.get("superseded_message_ids", []):
+                if message_id in incoming or _message_is_referenced(conn, message_id):
+                    continue
+                conn.execute(
+                    "DELETE FROM messages WHERE id = ? AND session_id = ?",
+                    (message_id, session["id"]),
+                )
 
         from ..context.capture import capture_batch
 
