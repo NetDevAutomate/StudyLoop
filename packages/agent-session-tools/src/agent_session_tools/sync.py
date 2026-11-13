@@ -2038,6 +2038,50 @@ def replica_permission(
     console.print_json(data=queue_permission(peer, scope, action, db=db))
 
 
+@app.command("resolve")
+def replica_resolve(
+    peer: Annotated[
+        str, typer.Argument(help="Configured memory peer whose copy is kept")
+    ],
+    keep: Annotated[
+        str, typer.Option("--keep", help="Only 'peer': run this on the discarding side")
+    ],
+    ids: Annotated[
+        list[str] | None,
+        typer.Argument(help="Session ids the latest transfer with the peer refused"),
+    ] = None,
+    from_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--from-file",
+            help="File with one id per line; # comments and blanks skipped",
+        ),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option(
+            "--force", help="Evict even if the copy has learner rows or a native file"
+        ),
+    ] = False,
+    db: Annotated[Path | None, typer.Option("--db")] = None,
+) -> None:
+    """Evict refused legacy forks locally so the peer's copy arrives on the next transfer."""
+    from .replication import resolve
+    from .replication.policy import ReplicaError
+
+    merged = list(ids or [])
+    if from_file is not None:
+        merged.extend(resolve.read_ids(from_file))
+    merged = list(dict.fromkeys(merged))
+    _validate_session_ids(set(merged))
+    if not merged:
+        raise ReplicaError("resolve requires at least one session id")
+    result = resolve.resolve(
+        db or _get_db_path(), load_config(), peer, merged, keep=keep, force=force
+    )
+    console.print_json(data=result)
+
+
 def main() -> None:
     """Entry point for session-sync CLI."""
     from .replication.policy import ReplicaError
