@@ -41,9 +41,10 @@ still cites, and records edited text as a further revision (carrying
 `source_record_id`) rather than overwriting the original. The one exception is
 a row an exporter names as superseded: the Kiro CLI importer stamps every
 message with `kiro_source_position` and, on re-export, names the rows without
-that stamp whose `seq`, role and text a stamped row already holds (copies left
-by the legacy SQL sync) so the commit path drops them. An unstamped row with
-different text keeps the compaction promise above and stays; a cited copy is
+that stamp whose role and text a stamped row already holds and whose `seq` a
+stamped row holds (copies left by the legacy SQL sync, numbered a few seqs
+apart) so the commit path drops them. An unstamped row whose text no stamped
+row holds keeps the compaction promise above and stays; a cited copy is
 kept and counted. A re-export that reads
 nothing is reported as `empty` and changes no stored message. One failing batch
 is recorded in the `errors` count and does not stop the remaining batches or

@@ -232,13 +232,16 @@ experience may change before `1.0.0`.
   exported in full instead of stopping at the old directory's last message; its project path
   is the newest directory.
 - `session-export` of a Kiro CLI session no longer keeps a twin of each message left by the
-  pre-November SQL sync. Those copies carried no position metadata and shared a `seq` with the
-  row the current exporter writes, so every re-export kept both. A re-export now drops an
-  unpositioned row only when a positioned row already holds the same `seq` with the same role
-  and text, and keeps the positioned row and its id. An unpositioned row with different text,
-  including prose that kiro-cli compaction shifted onto a reused `seq`, and any row whose `seq`
-  is empty are kept as before. A copy that an evidence row still cites is left in place and
-  counted; `session-export` prints the count as `copies:` when it is not zero.
+  pre-November SQL sync. Those copies carried no position metadata and sat on a `seq` the
+  current exporter also writes, often a few seqs below the row with the same text, so every
+  re-export kept both. A re-export now drops an unpositioned row when a positioned row in the
+  same session holds the same role and text and a positioned row holds the unpositioned row's
+  `seq`, and keeps the positioned rows and their ids. An unpositioned row whose text no
+  positioned row holds, including prose that kiro-cli compaction shifted onto a reused `seq`,
+  and any row whose `seq` is empty are kept as before. A copy that an evidence row still cites
+  is left in place and counted; `session-export` prints the count as `copies:` when it is not
+  zero. Existing data needs `session-export --kiro-only --full`: the default incremental
+  export skips a session whose source has not changed, so the rule never runs on it.
 - `session-sync push` no longer aborts with `Sender access changed during snapshot selection`
   because another local process (a `session-export` hook, an open harness's `session-db-mcp`)
   wrote to the database while the push was selecting what to send. The sender reads its whole
