@@ -1049,6 +1049,89 @@ def test_reexport_keeps_unstamped_prose_whose_seq_the_history_reuses(
     assert len(after) == 8
 
 
+def test_reexport_drops_legacy_twin_rows_whose_seq_is_shifted(
+    kiro_db, migrated_db, monkeypatch
+):
+    """The legacy SQL sync numbered its copies differently, so a copy carries a
+    positioned row's role and text at a lower seq that another positioned row
+    holds. Such a copy is dropped. A shifted row whose text no positioned row
+    holds survives, and a shifted copy that an evidence row cites is kept and
+    counted."""
+    cited: list[str] = []
+
+    def rows(positioned):
+        seqs = [seq for _, _, _, seq in positioned]
+        _, role_2, content_2, _ = positioned[1]
+        _, role_3, content_3, _ = positioned[2]
+        _, role_4, content_4, _ = positioned[3]
+        _, role_1, content_1, _ = positioned[0]
+        cited.append("cited-shifted")
+        return [
+            # Positioned text from seq 2 and 3, one seq lower.
+            ("legacy-shift-a", role_2, content_2, seqs[0]),
+            ("legacy-shift-b", role_3, content_3, seqs[1]),
+            # Text from seq 4 at seq 2: still a twin (any positioned seq).
+            ("legacy-shift-c", role_4, content_4, seqs[1]),
+            # Different text on a positioned seq: compaction-shifted prose.
+            (
+                "retained-prose",
+                "user",
+                "Question compacted out of the history",
+                seqs[2],
+            ),
+            # Text from seq 1 at seq 4, cited by evidence: kept and counted.
+            (cited[0], role_1, content_1, seqs[3]),
+        ]
+
+    def cite(conn):
+        conn.execute(
+            "INSERT INTO file_references(session_id,message_id,file_path,tool_name) "
+            "VALUES (?,?,?,?)",
+            ("kiro_conv-extra", cited[0], "/x.py", "Read"),
+        )
+        conn.commit()
+
+    _, conn, stats, positioned = _export_then_reexport_with_extra_rows(
+        kiro_db, migrated_db, monkeypatch, rows, cite
+    )
+    assert stats.kept_copies == 1
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM messages WHERE id LIKE 'legacy-%'"
+        ).fetchone()[0]
+        == 0
+    )
+    retained = conn.execute(
+        "SELECT role, content, seq, metadata FROM messages WHERE id='retained-prose'"
+    ).fetchone()
+    assert tuple(retained) == (
+        "user",
+        "Question compacted out of the history",
+        positioned[2][3],
+        None,
+    )
+    kept = conn.execute(
+        "SELECT role, content, seq FROM messages WHERE id=?", (cited[0],)
+    ).fetchone()
+    assert tuple(kept) == (positioned[0][1], positioned[0][2], positioned[3][3])
+    after = [
+        tuple(row)
+        for row in conn.execute(
+            "SELECT id, role, content, seq FROM messages "
+            "WHERE session_id='kiro_conv-extra' "
+            "AND id NOT IN ('retained-prose', ?) ORDER BY seq, id",
+            (cited[0],),
+        )
+    ]
+    assert after[:4] == positioned
+    assert len(after) == 8
+    counts = conn.execute(
+        "SELECT count(*), count(DISTINCT seq) FROM messages "
+        "WHERE session_id='kiro_conv-extra'"
+    ).fetchone()
+    assert tuple(counts) == (10, 8)
+
+
 def test_reexport_keeps_and_counts_a_twin_that_an_evidence_row_cites(
     kiro_db, migrated_db, monkeypatch
 ):
