@@ -165,6 +165,14 @@ Different nonempty messages are not silently overwritten. Sync reports the
 conflict; explicit repair from a database snapshot can retain variants for review.
 This does not promise identical databases after conflicting edits.
 
+A session that `session-sync sync` leaves refused on both sides is a fork: each
+machine's copy holds something the other lacks. `session-sync forks <peer>` writes
+a decision sheet naming which machine holds the original file and whether either
+choice loses your own text, and `session-sync resolve <peer> --keep peer` applies
+the decision on the machine whose copy is discarded, without the permanent
+tombstone a delete would leave. See
+[Resolving a fork](troubleshooting.md#resolving-a-fork-forks-resolve-then-sync-twice).
+
 ## What remains outside this release
 
 - Enforced work/personal boundaries and destination-specific permissions.

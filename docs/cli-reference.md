@@ -607,6 +607,9 @@ session-sync push|pull|sync REMOTE       # Sync database across machines
 session-sync all                         # Push all peers before pulling all peers
 session-sync status|endpoints            # Show configured peers / listener status
 session-sync permission PEER --scope SCOPE --action withdraw|regrant  # Queue a peer permission change
+session-sync forks PEER [--output PATH]  # Classify refused sessions with PEER; writes a decision sheet and two id lists
+session-sync resolve PEER [IDS...] --keep peer [--from-file PATH] [--force]
+                                          # Evict this machine's copy of refused sessions so PEER's copy can arrive; no tombstone
 session-maint vacuum|reindex|schema      # Database maintenance
 session-maint archive --days N           # DEPRECATED, not a drop-in for sync-full then prune; removed in the release
                                           # after the one that ships the mirror (sync-full now carries the context tier)

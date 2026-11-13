@@ -9,6 +9,15 @@ experience may change before `1.0.0`.
 
 ### Added
 
+- `session-sync forks <peer>` writes a per-peer decision sheet of the sessions sync leaves
+  untouched on both machines. For each one it says which machine holds the original file,
+  whether one copy's text contains the other's, and whether any of your own messages would be
+  lost whichever side is kept, with excerpts no longer than one line, and it writes two id
+  lists ready for `resolve`.
+- `session-sync resolve <peer> --keep peer` removes this machine's copy of a refused session so
+  the peer's copy arrives on the next sync, without the permanent tombstone a delete would
+  leave. It refuses when the copy has notes, tags, learner records or citations, or when this
+  machine still holds the original file and the next export would bring the copy back.
 - `session-sync push <hostname>` finds the machine in a host inventory under `memory.sync`
   (`username`, `db_path` and `hosts.<name>.ip_address.primary`/`secondary`) and runs the
   structured replication protocol. It tries the primary address and falls back to the secondary
@@ -219,6 +228,9 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- A Kiro CLI conversation that continued after its project directory was renamed is now
+  exported in full instead of stopping at the old directory's last message; its project path
+  is the newest directory.
 - `session-sync push` no longer aborts with `Sender access changed during snapshot selection`
   because another local process (a `session-export` hook, an open harness's `session-db-mcp`)
   wrote to the database while the push was selecting what to send. The sender reads its whole

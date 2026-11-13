@@ -495,12 +495,13 @@ Why a row is refused:
   subset of the machine's own re-import and is adopted, so a run in the other direction
   usually clears most of these: the machine that holds the richer row sends it. A session still
   listed after `session-sync sync <peer>` is a genuine fork: the same id under two project
-  directories, or each side holding messages the other lacks. Decide which copy to keep and
-  delete the other by hand (`session-maint delete`), then sync again.
+  directories, or each side holding messages the other lacks. Resolve it with the
+  `forks` → `resolve` → sync-twice flow below, never by deleting a copy.
 - **`Divergent messages identity`**: a message with the same id has different text or role on
   the two machines. Transcript text is never merged automatically. This happens when a newer
   exporter renders the same transcript differently (escape sequences, renumbered positions);
-  keep the copy from the machine that holds the original transcript.
+  keep the copy from the machine that holds the original transcript (the `forks` sheet names
+  it).
 - **`Existing session ownership differs; remote labels cannot reclassify it`**: this machine
   holds the session classified in another scope, or unclassified under a project directory no
   configured root covers. A peer never relabels a session this machine has classified. An
@@ -514,6 +515,63 @@ Why a row is refused:
 A refused session whose incoming rows are cited by assertions, owned observations or learner
 records still refuses the whole content phase, as before; its dependency graph is not unwound
 per identity.
+
+### Resolving a fork: `forks`, `resolve`, then sync twice
+
+On either machine, run:
+
+```bash
+session-sync forks macmini
+```
+
+It reads the latest receipts for that peer, asks the peer for a digest of the same sessions
+(hashes, roles, timestamps and a first-line excerpt of at most 60 characters; never whole
+messages) and writes `forks-macmini.md`, a decision sheet. Per session it says which machine
+holds the original native file (`~/.codex/sessions`, `~/.grok/sessions`, kiro-cli's database),
+whether one copy's text contains the other's, and whether any of your own messages would be lost
+whichever side is kept, then recommends `keep <peer>`, `keep <this machine>` or `manual`.
+Beside the sheet it writes two id lists: `forks-macmini.md.resolve-local.txt` (sessions where
+this machine's copy is discarded) and `forks-macmini.md.resolve-peer.txt` (sessions where the
+peer's copy is discarded). `manual` sessions appear in neither list; read their rows in the sheet
+and decide by hand. If the command prints `no refused sessions recorded for macmini; run
+session-sync sync macmini first`, there is nothing to resolve. If it ends with `peer runs an
+older StudyLoop; reinstall it with ./scripts/install.sh --tools-only first`, update the peer and
+run it again.
+
+Read the sheet. Then, on the machine whose copy is discarded, apply its list:
+
+```bash
+session-sync resolve macmini --from-file forks-macmini.md.resolve-local.txt --keep peer
+```
+
+The peer runs the same command with its own list (`...resolve-peer.txt`; its first line spells
+the command out, with this machine's name as the peer). `resolve` evicts this machine's copy of
+each listed session, its messages and evidence, and prints counts only. Finally, on either
+machine:
+
+```bash
+session-sync sync macmini
+session-sync sync macmini
+```
+
+The first run brings the kept copies across; the second confirms `0 refused` in both directions.
+
+Never `session-maint delete` or `session-context forget` a refused copy. Both record a permanent
+tombstone, and the tombstone stops the kept copy from ever arriving: the next offer that carries
+the session is marked retired and the whole transfer stops, not just that session. `resolve`
+leaves no tombstone. It refuses when the local copy has notes, tags, learner records or
+citations (`--force` discards them anyway), when the id is not named in the latest receipt for
+that peer, when a tombstone, retirement or peer denial already exists, and when this machine's
+own harness still holds the native file, because the next `session-export` would re-create the
+copy (`the next export re-creates this copy`; `--force` evicts anyway). `--keep` accepts only
+`peer`: to keep this machine's copy, run `resolve` on the other machine.
+
+A kiro-cli conversation that continued after its project directory was renamed used to be
+exported from the old directory's last message, so each machine held a different half. Before
+resolving such a session, update StudyLoop and run `session-export --sources kiro_cli` on the
+machine where the conversation lives; the re-export completes the conversation under the newest
+directory without changing the ids of the messages it already had. Then resolve the other
+machine's copy.
 
 ## `session-sync` Says The Accepted Snapshot Changed Before Release
 
