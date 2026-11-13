@@ -1,5 +1,6 @@
 """Real-schema two-replica content tests; lifecycle/SSH are not inferred from them."""
 
+from importlib import import_module
 import json
 from pathlib import Path
 
@@ -20,13 +21,17 @@ from agent_session_tools.context.store import (
 from agent_session_tools.replication import snapshot as projection
 from agent_session_tools.replication.content import ReplicaConflict, apply_content
 from agent_session_tools.replication.policy import ReplicaError, negotiate
-from _replica_fixtures import (
-    _session_rows,
-    legacy_copies,
-    plan,
-    staged_accepted,
-    two_replicas,
+
+# Resolved under both invocation styles: ``pytest packages/agent-session-tools/tests``
+# imports the module top-level, the root run names it under the package (see _helpers users).
+_fixtures = import_module(
+    f"{__package__}._replica_fixtures" if __package__ else "_replica_fixtures"
 )
+_session_rows = _fixtures._session_rows
+legacy_copies = _fixtures.legacy_copies
+plan = _fixtures.plan
+staged_accepted = _fixtures.staged_accepted
+two_replicas = _fixtures.two_replicas
 
 
 @pytest.fixture

@@ -5,6 +5,7 @@ the ledger API so the receipt (and its ``refused_keys``) persists on both sides,
 exactly as a real push does.
 """
 
+from importlib import import_module
 import json
 import sqlite3
 
@@ -15,7 +16,14 @@ from agent_session_tools.context import lifecycle
 from agent_session_tools.context.store import _hash, _json
 from agent_session_tools.replication import ledger, resolve
 from agent_session_tools.replication.policy import ReplicaError
-from _replica_fixtures import legacy_copies, staged_accepted, two_replicas
+
+# Resolved under both invocation styles; see test_replica_content.py.
+_fixtures = import_module(
+    f"{__package__}._replica_fixtures" if __package__ else "_replica_fixtures"
+)
+legacy_copies = _fixtures.legacy_copies
+staged_accepted = _fixtures.staged_accepted
+two_replicas = _fixtures.two_replicas
 
 
 @pytest.fixture

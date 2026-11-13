@@ -9,6 +9,7 @@ in a subprocess exactly as the coordinator tests do.
 from collections import Counter
 from contextlib import closing
 import hashlib
+from importlib import import_module
 import json
 import os
 import sqlite3
@@ -24,7 +25,14 @@ from agent_session_tools.replication import coordinator, forks, ledger
 from agent_session_tools.replication.endpoint import Endpoint
 from agent_session_tools.replication.policy import ReplicaError
 from agent_session_tools.replication.wire import MARKER, ProcessConnection
-from _replica_fixtures import legacy_copies, staged_accepted, two_replicas
+
+# Resolved under both invocation styles; see test_replica_content.py.
+_fixtures = import_module(
+    f"{__package__}._replica_fixtures" if __package__ else "_replica_fixtures"
+)
+legacy_copies = _fixtures.legacy_copies
+staged_accepted = _fixtures.staged_accepted
+two_replicas = _fixtures.two_replicas
 
 LONG = "FORK_SENDER " + "x" * 80  # longer than the excerpt bound
 
