@@ -38,7 +38,12 @@ messages than were captured before — or none at all. Every importer therefore
 collects the new payload first and lets the shared commit path reconcile: it
 removes only empty stale rows, refuses to drop a message that an evidence row
 still cites, and records edited text as a further revision (carrying
-`source_record_id`) rather than overwriting the original. A re-export that reads
+`source_record_id`) rather than overwriting the original. The one exception is
+a row an exporter names as superseded: the Kiro CLI importer stamps every
+message with `kiro_source_position` and, on re-export, names the rows without
+that stamp that share a `seq` with a stamped row (copies left by the legacy
+SQL sync) so the commit path drops them; a cited copy is kept instead. A
+re-export that reads
 nothing is reported as `empty` and changes no stored message. One failing batch
 is recorded in the `errors` count and does not stop the remaining batches or
 sources.

@@ -574,6 +574,13 @@ machine where the conversation lives; the re-export completes the conversation u
 directory without changing the ids of the messages it already had. Then resolve the other
 machine's copy.
 
+If a kiro-cli session on one machine shows more message rows than distinct `seq` values, the
+extra rows are copies the old SQL sync brought in from another machine's export: they have no
+position metadata and sit on the same `seq` as the row the current exporter writes. Update
+StudyLoop and run `session-export --sources kiro` there; the re-export drops each such copy
+and keeps the positioned row with its id. A copy that an evidence row cites is kept. Rows on a
+`seq` the export does not write are never touched.
+
 ## `session-sync` Says The Accepted Snapshot Changed Before Release
 
 `session-sync push`, `pull` or `sync` with a memory peer can stop with:

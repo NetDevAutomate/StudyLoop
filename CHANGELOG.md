@@ -231,6 +231,12 @@ experience may change before `1.0.0`.
 - A Kiro CLI conversation that continued after its project directory was renamed is now
   exported in full instead of stopping at the old directory's last message; its project path
   is the newest directory.
+- `session-export` of a Kiro CLI session no longer keeps a twin of each message left by the
+  pre-November SQL sync. Those copies carried no position metadata and shared a `seq` with the
+  row the current exporter writes, so every re-export kept both. A re-export now drops the
+  unpositioned copy and keeps the positioned row and its id; a copy that an evidence row still
+  cites is left in place. Rows that do not share a position with an exported message are kept
+  as before.
 - `session-sync push` no longer aborts with `Sender access changed during snapshot selection`
   because another local process (a `session-export` hook, an open harness's `session-db-mcp`)
   wrote to the database while the push was selecting what to send. The sender reads its whole
