@@ -2138,18 +2138,21 @@ def replica_forks(
             )
             local.call("bind", {"remote": remote_hello})
             remote.call("bind", {"remote": local_hello})
-            try:
-                peer_digest = remote.call("fork_digest", {"ids": ids})
-            except ReplicaError as exc:
-                message = str(exc)
-                if (
-                    "Unsupported replica operation" in message
-                    or "refused fork_digest" in message
-                ):
-                    raise ReplicaError(f"{message}: {OLDER_PEER}") from exc
-                raise
-    if not isinstance(peer_digest, dict):
-        raise ReplicaError("Invalid fork digest from the peer")
+            peer_digest: dict = {}
+            # Chunked so one answer stays inside the wire's frame bound.
+            for start in range(0, len(ids), forks.DIGEST_CHUNK):
+                chunk = ids[start : start + forks.DIGEST_CHUNK]
+                try:
+                    answer = remote.call("fork_digest", {"ids": chunk})
+                except ReplicaError as exc:
+                    message = str(exc)
+                    if (
+                        "Unsupported replica operation" in message
+                        or "refused fork_digest" in message
+                    ):
+                        raise ReplicaError(f"{message}: {OLDER_PEER}") from exc
+                    raise
+                peer_digest.update(forks.validate_digest(answer))
     rows = forks.classify(
         local_digest, peer_digest, local_name, peer, refused_as=refused_as
     )

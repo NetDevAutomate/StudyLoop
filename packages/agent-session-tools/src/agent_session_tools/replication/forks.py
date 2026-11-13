@@ -43,12 +43,17 @@ HEADER_FIELDS = (
     "message_count",
 )
 REFUSED_ONLY = "Fork digest is limited to sessions this replica refused from the peer"
+INVALID_DIGEST = "Invalid fork digest from the peer"
 REEXPORT_FIRST = "re-export native first"
+ONE_SIDE = "one side only"
+#: Ids per ``fork_digest`` call, so one answer stays well inside the wire's frame bound.
+DIGEST_CHUNK = 500
 #: Suffixes of the two id lists written beside the sheet.
 RESOLVE_LOCAL = ".resolve-local.txt"
 RESOLVE_PEER = ".resolve-peer.txt"
 
 _WHITESPACE = re.compile(r"\s+")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def normalise(text: str | None) -> str:
@@ -62,10 +67,14 @@ def normalise(text: str | None) -> str:
 
 
 def excerpt(text: str | None) -> str:
-    """The first line of the normalised text, at most :data:`EXCERPT` characters."""
+    """The first line of the normalised text, at most :data:`EXCERPT` characters.
+
+    C0 control characters (ESC included) are dropped so a sheet never replays a
+    terminal escape sequence when it is printed.
+    """
     first = (text or "").replace("^[", "\x1b").replace("^M", "\r")
     first = first.strip().split("\n", 1)[0]
-    return _WHITESPACE.sub(" ", first).strip()[:EXCERPT]
+    return _CONTROL.sub("", _WHITESPACE.sub(" ", first)).strip()[:EXCERPT]
 
 
 def validate_ids(ids: Any, *, limit: int) -> list[str]:
@@ -79,6 +88,53 @@ def validate_ids(ids: Any, *, limit: int) -> list[str]:
             f"Fork digest ids must be a list of at most {limit} safe session ids"
         )
     return ids
+
+
+def validate_digest(value: Any) -> dict[str, dict[str, Any]]:
+    """The peer's digest as the wire delivers it, checked and bounded before use.
+
+    Every entry must carry the ``header`` dict, ``native_present``, the
+    ``user_rows`` dict and ``messages`` as ``[role, sha256, timestamp, excerpt]``
+    lists. Excerpts are cut to :data:`EXCERPT` and stripped of control characters
+    here, so the bound holds whatever the peer's build sent. Anything else raises
+    :class:`ReplicaError` instead of a traceback from :func:`classify`.
+    """
+    if not isinstance(value, dict):
+        raise ReplicaError(INVALID_DIGEST)
+    checked: dict[str, dict[str, Any]] = {}
+    for sid, entry in value.items():
+        if not (
+            isinstance(sid, str)
+            and SAFE_ID.match(sid)
+            and isinstance(entry, dict)
+            and isinstance(entry.get("header"), dict)
+            and isinstance(entry.get("user_rows"), dict)
+            and isinstance(entry.get("messages"), list)
+            and (
+                entry.get("native_present") is None
+                or isinstance(entry["native_present"], bool)
+            )
+        ):
+            raise ReplicaError(INVALID_DIGEST)
+        messages = []
+        for message in entry["messages"]:
+            if not (
+                isinstance(message, list)
+                and len(message) == 4
+                and all(isinstance(m, str) or m is None for m in message)
+            ):
+                raise ReplicaError(INVALID_DIGEST)
+            role, digest_hash, timestamp, text = message
+            messages.append(
+                [
+                    role,
+                    digest_hash,
+                    timestamp,
+                    _CONTROL.sub("", text or "")[:EXCERPT],
+                ]
+            )
+        checked[sid] = {**entry, "messages": messages}
+    return checked
 
 
 def digest(conn: sqlite3.Connection, ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -234,7 +290,7 @@ def classify(
         flags: list[str] = []
         if entry_local is None or entry_peer is None:
             recommend = "peer" if entry_local is None else "local"
-            flags.append("one side only")
+            flags.append(ONE_SIDE)
         elif rel == "peer_superset":
             recommend = "peer"
         elif rel == "local_superset":
@@ -430,7 +486,9 @@ def write(
     ``<output>.resolve-local.txt`` lists the ids to resolve on this machine
     (recommendation keep peer); ``<output>.resolve-peer.txt`` lists the ids the
     peer must resolve (recommendation keep local). Each starts with a ``# ``
-    line naming the command. ``manual`` ids appear in neither list.
+    line naming the command. ``manual`` ids appear in neither list, nor do ids
+    only one side still holds (flag ``one side only``): ``resolve`` refuses an id
+    without a local row and would reject the whole file with it.
     """
     output = Path(output)
     local_list = output.with_name(output.name + RESOLVE_LOCAL)
@@ -440,7 +498,11 @@ def write(
         local_list,
         "\n".join(
             [f"# session-sync resolve {peer_name} --from-file {local_list} --keep peer"]
-            + [r["id"] for r in rows if r["recommend"] == "peer"]
+            + [
+                r["id"]
+                for r in rows
+                if r["recommend"] == "peer" and ONE_SIDE not in r["flags"]
+            ]
         )
         + "\n",
     )
@@ -451,7 +513,11 @@ def write(
                 f"# on {peer_name}: session-sync resolve {local_name} "
                 f"--from-file {peer_list.name} --keep peer"
             ]
-            + [r["id"] for r in rows if r["recommend"] == "local"]
+            + [
+                r["id"]
+                for r in rows
+                if r["recommend"] == "local" and ONE_SIDE not in r["flags"]
+            ]
         )
         + "\n",
     )

@@ -533,7 +533,8 @@ whichever side is kept, then recommends `keep <peer>`, `keep <this machine>` or 
 Beside the sheet it writes two id lists: `forks-macmini.md.resolve-local.txt` (sessions where
 this machine's copy is discarded) and `forks-macmini.md.resolve-peer.txt` (sessions where the
 peer's copy is discarded). `manual` sessions appear in neither list; read their rows in the sheet
-and decide by hand. If the command prints `no refused sessions recorded for macmini; run
+and decide by hand. Nor do sessions flagged `one side only` in the sheet: one machine has
+already resolved them, and the next sync clears them from the receipts. If the command prints `no refused sessions recorded for macmini; run
 session-sync sync macmini first`, there is nothing to resolve. If it ends with `peer runs an
 older StudyLoop; reinstall it with ./scripts/install.sh --tools-only first`, update the peer and
 run it again.

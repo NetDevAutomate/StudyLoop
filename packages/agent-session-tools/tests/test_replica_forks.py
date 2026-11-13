@@ -132,6 +132,48 @@ def test_excerpt_is_the_first_line_cut_at_the_bound():
     assert len(forks.excerpt(LONG)) == forks.EXCERPT
 
 
+def test_excerpt_drops_control_characters_but_the_hash_keeps_them():
+    assert forks.excerpt("^[[31mred^[[0m text") == "[31mred[0m text"
+    assert forks.excerpt("\x1b[2Jcleared\x07 bell") == "[2Jcleared bell"
+    assert forks.excerpt("a\x00b\x7fc") == "abc"
+    assert forks.normalise("^[[0m") == "\x1b[0m"
+
+
+def test_validate_digest_accepts_a_local_digest_and_bounds_the_excerpts():
+    entry = _entry([("user", "q"), ("assistant", "a")])
+    assert forks.validate_digest({"s": entry}) == {"s": entry}
+    hostile = _entry([("user", "q")])
+    hostile["messages"][0][3] = "\x1b[2J" + "z" * 500
+    checked = forks.validate_digest({"s": hostile})
+    assert checked["s"]["messages"][0][3] == "[2J" + "z" * (forks.EXCERPT - 3)
+    assert checked["s"]["header"] == hostile["header"]
+    checked_none = forks.validate_digest(
+        {"s": {**hostile, "messages": [["user", "h", None, None]]}}
+    )
+    assert checked_none["s"]["messages"] == [["user", "h", None, ""]]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        [],
+        {"s": None},
+        {"bad id!": _entry([])},
+        {"s": {**_entry([]), "header": "x"}},
+        {"s": {**_entry([]), "user_rows": []}},
+        {"s": {**_entry([]), "native_present": "yes"}},
+        {"s": {**_entry([]), "messages": {}}},
+        {"s": {**_entry([]), "messages": [["user", "h", None]]}},
+        {"s": {**_entry([]), "messages": [["user", "h", None, 3]]}},
+        {"s": {**_entry([]), "messages": ["user"]}},
+    ],
+)
+def test_validate_digest_rejects_a_malformed_peer_digest(value):
+    with pytest.raises(ReplicaError, match="Invalid fork digest from the peer"):
+        forks.validate_digest(value)
+
+
 # --- classification ----------------------------------------------------------
 
 
@@ -241,6 +283,27 @@ def test_write_produces_the_sheet_and_both_id_lists(tmp_path):
     assert peer_list[1:] == ["keep-local"]
     sheet = output.read_text()
     assert "manual: 1" in sheet and "keep m: 1" in sheet and "keep w: 1" in sheet
+
+
+def test_write_keeps_one_side_only_ids_out_of_both_lists(tmp_path):
+    rows = forks.classify(
+        {"local-only": _entry([("user", "q")]), "both": _entry([("user", "q")])},
+        {
+            "peer-only": _entry([("user", "q")]),
+            "both": _entry([("user", "q"), ("assistant", "a")]),
+        },
+        "w",
+        "m",
+    )
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["local-only"]["recommend"] == "local"
+    assert by_id["peer-only"]["recommend"] == "peer"
+    assert forks.ONE_SIDE in by_id["local-only"]["flags"]
+    assert forks.ONE_SIDE in by_id["peer-only"]["flags"]
+    paths = forks.write(rows, tmp_path / "sheet.md", "w", "m")
+    assert paths["resolve_local"].read_text().splitlines()[1:] == ["both"]
+    assert paths["resolve_peer"].read_text().splitlines()[1:] == []
+    assert "one side only" in (tmp_path / "sheet.md").read_text()
 
 
 # --- digest and the wire operation ---------------------------------------------
@@ -542,6 +605,93 @@ def test_cli_recommends_a_side_and_lists_the_id_for_it(tmp_path, monkeypatch, re
     )
     assert local_list[1:] == ["fork"]
     assert (tmp_path / "forks-a.md.resolve-peer.txt").read_text().splitlines()[1:] == []
+
+
+def _second_fork(replicas):
+    """A second divergent session on both sides, so two ids are refused."""
+    a, b = replicas["a"], replicas["b"]
+    for item, text in ((a, "SECOND_SENDER"), (b, "SECOND_RECEIVER")):
+        item["conn"].execute(
+            "INSERT INTO sessions(id,source,project_path,metadata,import_fingerprint,"
+            "session_type,created_at,updated_at) SELECT 'fork2',source,project_path,"
+            "metadata,import_fingerprint,session_type,created_at,updated_at"
+            " FROM sessions WHERE id='fork'"
+        )
+        item["conn"].execute(
+            "INSERT INTO messages(id,session_id,role,content,metadata,seq)"
+            " VALUES ('fork2-1','fork2','user',?,'{}',1)",
+            (text,),
+        )
+        item["conn"].commit()
+    apply_policy(
+        a["conn"], ScopePolicy.from_config(a["config"]), actor="fixture", dry_run=False
+    )
+
+
+def test_cli_chunks_the_digest_request_and_merges_the_answers(
+    tmp_path, monkeypatch, replicas
+):
+    from agent_session_tools import sync
+
+    legacy_copies(replicas)
+    _second_fork(replicas)
+    a = replicas["a"]
+    b = _cli_config(tmp_path, monkeypatch, replicas)
+    assert _transfer(replicas)["refused_sessions"] == 2
+    requests = []
+
+    class Recording(Endpoint):
+        def call(self, operation, arguments):
+            if operation == "fork_digest":
+                requests.append(list(arguments["ids"]))
+            return super().call(operation, arguments)
+
+    monkeypatch.setattr(forks, "DIGEST_CHUNK", 1)
+    monkeypatch.setattr(
+        sync,
+        "_connect_remote",
+        lambda config, peer, user: Recording(
+            "b", db=a["path"], loader=lambda: a["config"]
+        ),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(sync.app, ["forks", "a", "--db", str(b["path"])])
+
+    assert result.exit_code == 0, result.output
+    assert sorted(len(r) for r in requests) == [1, 1]
+    assert sorted(i for r in requests for i in r) == ["fork", "fork2"]
+    assert json.loads(result.output)["refused_sessions"] == 2
+    sheet = (tmp_path / "forks-a.md").read_text()
+    assert "`fork`" in sheet and "`fork2`" in sheet
+
+
+def test_cli_rejects_a_malformed_peer_digest(tmp_path, monkeypatch, replicas):
+    from agent_session_tools import sync
+
+    _refused_fork(replicas)
+    a = replicas["a"]
+    b = _cli_config(tmp_path, monkeypatch, replicas)
+
+    class Odd(Endpoint):
+        def call(self, operation, arguments):
+            if operation == "fork_digest":
+                return {"fork": {"header": {}, "messages": "not a list"}}
+            return super().call(operation, arguments)
+
+    monkeypatch.setattr(
+        sync,
+        "_connect_remote",
+        lambda config, peer, user: Odd("b", db=a["path"], loader=lambda: a["config"]),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(sync.app, ["forks", "a", "--db", str(b["path"])])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, ReplicaError)
+    assert str(result.exception) == "Invalid fork digest from the peer"
+    assert not (tmp_path / "forks-a.md").exists()
 
 
 def test_cli_without_refused_sessions_says_so(tmp_path, monkeypatch, replicas):
