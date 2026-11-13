@@ -307,6 +307,11 @@ def _run_export(
         print(f"  retired: {batch_stats.forgotten} (excluded by forgetting policy)")
     if batch_stats.errors:
         print(f"  errors:  {batch_stats.errors}")
+    if batch_stats.kept_copies:
+        print(
+            f"  copies:  {batch_stats.kept_copies} "
+            "(superseded message rows kept because an evidence row cites them)"
+        )
     if incremental and batch_stats.skipped:
         print(
             "\nnote: 'skipped' = sessions already up-to-date since last export; "

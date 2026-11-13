@@ -937,3 +937,148 @@ def test_reexport_drops_legacy_twin_rows_that_share_a_seq_with_positioned_rows(
         == 0
     )
     assert exporter.export_all(conn, incremental=True).skipped == 1
+
+
+def _export_then_reexport_with_extra_rows(
+    kiro_db, migrated_db, monkeypatch, rows, before_reexport=None
+):
+    """Export the short history, insert ``rows(positioned)`` (id, role, content,
+    seq) without metadata, call ``before_reexport(conn)`` if given, then
+    re-export the longer history. Returns (exporter, conn, stats, positioned
+    rows before the re-export)."""
+    monkeypatch.setattr("agent_session_tools.exporters.kiro.KIRO_DB", kiro_db)
+    old, new = _renamed_histories()
+    _insert_v2(
+        kiro_db,
+        "/project",
+        _make_conversation("conv-extra", old),
+        updated_at=1766936938000,
+    )
+    conn, _ = migrated_db
+    exporter = KiroCliExporter()
+    assert exporter.export_all(conn).added == 1
+    positioned = [
+        tuple(row)
+        for row in conn.execute(
+            "SELECT id, role, content, seq FROM messages "
+            "WHERE session_id='kiro_conv-extra' ORDER BY seq, id"
+        )
+    ]
+    assert len(positioned) == 4
+    for message_id, role, content, seq in rows(positioned):
+        conn.execute(
+            "INSERT INTO messages(id,session_id,role,content,seq,metadata,timestamp) "
+            "VALUES (?,?,?,?,?,NULL,?)",
+            (
+                message_id,
+                "kiro_conv-extra",
+                role,
+                content,
+                seq,
+                "2026-03-07T13:49:37.105000+00:00",
+            ),
+        )
+    conn.commit()
+    if before_reexport is not None:
+        before_reexport(conn)
+    with sqlite3.connect(kiro_db) as source:
+        source.execute("DELETE FROM conversations_v2")
+    _insert_v2(
+        kiro_db,
+        "/project",
+        _make_conversation("conv-extra", new),
+        updated_at=1766936947000,
+    )
+    stats = exporter.export_all(conn, incremental=True)
+    assert stats.updated == 1
+    assert stats.errors == 0
+    return exporter, conn, stats, positioned
+
+
+def test_reexport_keeps_unstamped_prose_whose_seq_the_history_reuses(
+    kiro_db, migrated_db, monkeypatch
+):
+    """An unstamped row from the pre-position exporter whose text kiro-cli
+    compaction removed from the history is not a twin: it sits on a seq the
+    export writes, but no positioned row carries its role and content, so it
+    survives. The real twin on the next seq is dropped. A copy with a NULL seq
+    (the shape the work Mac's legacy rows have) shares no seq and is untouched."""
+
+    def rows(positioned):
+        _, _, _, seq_1 = positioned[0]
+        twin_id, role, content, seq_2 = positioned[1]
+        _, null_role, null_content, _ = positioned[2]
+        return [
+            ("retained-prose", "user", "Question compacted out of the history", seq_1),
+            ("legacy-" + twin_id, role, content, seq_2),
+            ("null-seq-copy", null_role, null_content, None),
+        ]
+
+    _, conn, stats, positioned = _export_then_reexport_with_extra_rows(
+        kiro_db, migrated_db, monkeypatch, rows
+    )
+    assert stats.kept_copies == 0
+    retained = conn.execute(
+        "SELECT role, content, seq, metadata FROM messages WHERE id='retained-prose'"
+    ).fetchone()
+    assert tuple(retained) == (
+        "user",
+        "Question compacted out of the history",
+        positioned[0][3],
+        None,
+    )
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM messages WHERE id LIKE 'legacy-%'"
+        ).fetchone()[0]
+        == 0
+    )
+    assert (
+        conn.execute("SELECT seq FROM messages WHERE id='null-seq-copy'").fetchone()[0]
+        is None
+    )
+    after = [
+        tuple(row)
+        for row in conn.execute(
+            "SELECT id, role, content, seq FROM messages "
+            "WHERE session_id='kiro_conv-extra' "
+            "AND id NOT IN ('retained-prose', 'null-seq-copy') ORDER BY seq, id"
+        )
+    ]
+    assert after[:4] == positioned
+    assert len(after) == 8
+
+
+def test_reexport_keeps_and_counts_a_twin_that_an_evidence_row_cites(
+    kiro_db, migrated_db, monkeypatch
+):
+    """A twin that a ``message_id`` column still references is kept, and the
+    export counts it so an operator can explain a residual row."""
+    twin_ids: list[str] = []
+
+    def rows(positioned):
+        twin_id, role, content, seq = positioned[0]
+        twin_ids.append("legacy-" + twin_id)
+        return [(twin_ids[0], role, content, seq)]
+
+    def cite(conn):
+        conn.execute(
+            "INSERT INTO file_references(session_id,message_id,file_path,tool_name) "
+            "VALUES (?,?,?,?)",
+            ("kiro_conv-extra", twin_ids[0], "/x.py", "Read"),
+        )
+        conn.commit()
+
+    _, conn, stats, positioned = _export_then_reexport_with_extra_rows(
+        kiro_db, migrated_db, monkeypatch, rows, cite
+    )
+    assert stats.kept_copies == 1
+    twin = conn.execute(
+        "SELECT role, content, seq FROM messages WHERE id=?", (twin_ids[0],)
+    ).fetchone()
+    assert tuple(twin) == positioned[0][1:]
+    counts = conn.execute(
+        "SELECT count(*), count(DISTINCT seq) FROM messages "
+        "WHERE session_id='kiro_conv-extra'"
+    ).fetchone()
+    assert tuple(counts) == (9, 8)

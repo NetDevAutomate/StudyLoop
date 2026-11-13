@@ -17,6 +17,7 @@ class ExportStats:
     errors: int = 0
     forgotten: int = 0  # explicitly retired sessions, never reimported
     withdrawn: int = 0  # permission withheld; only a fresh eligible regrant releases it
+    kept_copies: int = 0  # superseded twin rows kept because an evidence row cites them
 
     def __iadd__(self, other: "ExportStats") -> "ExportStats":
         self.added += other.added
@@ -26,6 +27,7 @@ class ExportStats:
         self.errors += other.errors
         self.forgotten += other.forgotten
         self.withdrawn += other.withdrawn
+        self.kept_copies += other.kept_copies
         return self
 
 
@@ -172,6 +174,7 @@ def commit_batch(
                 ],
             )
 
+        kept_copies = 0
         for session in sessions:
             if not session.get("replace_messages"):
                 continue
@@ -197,9 +200,13 @@ def commit_batch(
             # An exporter may name rows it has matched to a position already
             # held by another row of the same session (twins left by an older
             # exporter or the legacy SQL sync). They go unless evidence cites
-            # them, in which case the twin is kept rather than failing the batch.
+            # them, in which case the twin is kept and counted rather than
+            # failing the batch.
             for message_id in session.get("superseded_message_ids", []):
-                if message_id in incoming or _message_is_referenced(conn, message_id):
+                if message_id in incoming:
+                    continue
+                if _message_is_referenced(conn, message_id):
+                    kept_copies += 1
                     continue
                 conn.execute(
                     "DELETE FROM messages WHERE id = ? AND session_id = ?",
@@ -212,6 +219,7 @@ def commit_batch(
         conn.commit()
         stats.forgotten += len(forgotten)
         stats.withdrawn += len(withdrawn)
+        stats.kept_copies += kept_copies
         # Publish counts only after persistence succeeds.
         # Update stats from session status flags
         for s in sessions:
