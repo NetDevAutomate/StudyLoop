@@ -228,6 +228,10 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- The embedding alignment check (run by `session-maint embed`, `embed-check`, `studyloop doctor`
+  and the export hook) hashed every message once per chunk row instead of once per message;
+  on a 264k-row table it took 17 s and ate most of the export hook's 20 s embedding budget.
+  It now hashes each message once (about 1 s).
 - `session-maint embed` no longer crashes with `database is locked` when the export hook that
   runs after every Claude Code or Kiro turn is writing at the same time. It now waits for the
   other writer (`--lock-timeout`, default 120 s) and, if the lock is still held, says which

@@ -40,6 +40,19 @@ DEFAULT_MIN_CONTENT_LENGTH = 50
 _SHA256_FUNCTION = "studyloop_sha256"
 
 
+#: ``(message_id, content_sha256)`` pairs whose hash is not the message's current
+#: content. Hashing is done per DISTINCT pair, not per embedding row: a message
+#: has one chunk row per ~200 tokens, so the per-row form read and hashed every
+#: long message six times over (17 s against 1 s on a 264k-row table, measured
+#: 2026-11-21). The report and the sweep share it so they cannot disagree.
+_STALE_PAIRS_SQL = (
+    "SELECT d.message_id, d.content_sha256 "
+    "FROM (SELECT DISTINCT message_id, content_sha256 FROM message_embeddings) d "
+    "JOIN messages m ON m.id = d.message_id "
+    f"WHERE d.content_sha256 != {_SHA256_FUNCTION}(m.content)"
+)
+
+
 def content_sha256(text: str) -> str:
     """The hash stored beside every vector: SHA-256 of the exact message text."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -153,8 +166,8 @@ def alignment_report(
         "WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = e.message_id)"
     ).fetchone()[0]
     stale = conn.execute(
-        "SELECT COUNT(*) FROM message_embeddings e JOIN messages m ON m.id = e.message_id "
-        f"WHERE e.content_sha256 != {_SHA256_FUNCTION}(m.content)"
+        "SELECT COUNT(*) FROM message_embeddings "
+        f"WHERE (message_id, content_sha256) IN ({_STALE_PAIRS_SQL})"
     ).fetchone()[0]
     mismatch_sql, mismatch_params = _mismatch_clause(dim)
     model_mismatch = conn.execute(
@@ -222,9 +235,8 @@ def sweep(
         "DELETE FROM message_embeddings WHERE message_id NOT IN (SELECT id FROM messages)"
     ).rowcount
     stale = conn.execute(
-        "DELETE FROM message_embeddings WHERE rowid IN ("
-        "SELECT e.rowid FROM message_embeddings e JOIN messages m ON m.id = e.message_id "
-        f"WHERE e.content_sha256 != {_SHA256_FUNCTION}(m.content))"
+        "DELETE FROM message_embeddings WHERE (message_id, content_sha256) IN ("
+        f"{_STALE_PAIRS_SQL})"
     ).rowcount
     mismatched = 0
     if model_mismatch:
