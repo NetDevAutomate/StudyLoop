@@ -8,6 +8,7 @@ schema inspection, and maintenance operations.
 import logging
 import os
 import sqlite3
+import time
 import stat
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -1923,12 +1924,14 @@ def embed_cmd(
             )
         print(f"   Backlog remaining: {stats.remaining:,}")
 
+        reconcile_started = time.monotonic()
         inserted, deleted = embedding_store.reconcile(conn)
+        reconcile_seconds = time.monotonic() - reconcile_started
         sidecar = embedding_store.sidecar_path(db_path)
         size_mb = sidecar.stat().st_size / (1024 * 1024) if sidecar.exists() else 0.0
         print(
             f"🧭 Vector index reconciled: +{inserted:,} / -{deleted:,} "
-            f"({sidecar.name}, {size_mb:.1f} MB)"
+            f"in {reconcile_seconds:.1f}s ({sidecar.name}, {size_mb:.1f} MB)"
         )
         logger.info(
             "embed: %d messages, %d chunks, %d skipped, %d remaining, %.1fs",

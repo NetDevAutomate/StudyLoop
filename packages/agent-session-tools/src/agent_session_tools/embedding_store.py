@@ -1082,6 +1082,19 @@ def split_chunk_key(key: str) -> tuple[str, int]:
     return message_id, int(index)
 
 
+#: Progress is logged every this many sidecar operations: a run that has
+#: fallen far behind (150k keys, seen 2026-11-21) is minutes of silence
+#: otherwise, and "stuck or working?" has to be answered from a stack sample.
+_RECONCILE_PROGRESS_EVERY = 10_000
+
+
+def _reconcile_progress(done: int, total: int, started: float) -> None:
+    if done % _RECONCILE_PROGRESS_EVERY == 0 or done == total:
+        logger.info(
+            "reconcile: %d/%d chunk(s) %.0fs", done, total, time.monotonic() - started
+        )
+
+
 def reconcile(conn: sqlite3.Connection) -> tuple[int, int]:
     """Make the sidecar match ``message_embeddings`` exactly -> ``(inserted, deleted)``.
 
@@ -1129,11 +1142,26 @@ def reconcile(conn: sqlite3.Connection) -> tuple[int, int]:
     }
     to_delete = sorted((present.keys() - wanted.keys()) | changed)
     to_insert = sorted((wanted.keys() - present.keys()) | changed)
+    total = len(to_delete) + len(to_insert)
+    if total:
+        logger.info(
+            "reconcile: index holds %d of %d chunk(s); deleting %d, inserting %d",
+            len(present),
+            len(wanted),
+            len(to_delete),
+            len(to_insert),
+        )
+    started = time.monotonic()
+    done = 0
     for key in to_delete:
         conn.execute(
             f"DELETE FROM {SIDECAR_SCHEMA}.{VEC_TABLE} WHERE chunk_key = ?", (key,)
         )
+        done += 1
+        _reconcile_progress(done, total, started)
     for key in to_insert:
+        done += 1
+        _reconcile_progress(done, total, started)
         message_id, chunk_ix = split_chunk_key(key)
         row = conn.execute(
             "SELECT embedding, content_sha256, model FROM message_embeddings "
