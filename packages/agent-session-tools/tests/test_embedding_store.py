@@ -520,6 +520,78 @@ class TestSidecarIndex:
             ("m1#0",)
         ]
 
+    def test_embed_keeps_an_existing_index_in_step_without_reconcile(
+        self, tmp_path: Path
+    ):
+        """Once the index exists, every later embed writes to it: the hook's path, no reconcile."""
+        conn, _db_path = _db(tmp_path)
+        _seed(conn, {"m1": LONG})
+        first = store.embed(conn, encoder=FakeEncoder())
+        assert first.indexed_chunks == 0, "no index yet: the table-only behaviour"
+        store.reconcile(conn)
+
+        _seed(conn, {"m2": LONG + " two", "m3": LONG + " three"}, source="codex")
+        second = store.embed(conn, encoder=FakeEncoder())
+
+        assert second.embedded_messages == 2
+        assert second.indexed_chunks == 2
+        keys = {r[0] for r in conn.execute("SELECT chunk_key FROM vec.message_vec")}
+        assert keys == {"m1#0", "m2#0", "m3#0"}
+        assert store.reconcile(conn) == (0, 0), "nothing left for the repair path"
+
+    def test_embed_never_creates_an_index_or_a_sidecar_file(self, tmp_path: Path):
+        """Building the index is session-maint embed's job (D-7): a hook leaves no file behind."""
+        conn, db_path = _db(tmp_path)
+        _seed(conn, {"m1": LONG})
+
+        stats = store.embed(conn, encoder=FakeEncoder())
+
+        assert stats.indexed_chunks == 0
+        assert not store.sidecar_path(db_path).exists()
+        assert store.index_available(db_path)[0] is False
+
+    def test_embed_skips_an_index_of_another_shape_and_leaves_it_to_reconcile(
+        self, tmp_path: Path
+    ):
+        conn, _db_path = _db(tmp_path)
+        store._attach_sidecar(conn)
+        conn.execute(
+            "CREATE VIRTUAL TABLE vec.message_vec USING vec0("
+            "chunk_key TEXT PRIMARY KEY, embedding float[3], +content_sha256 TEXT, +model TEXT)"
+        )
+        conn.commit()
+        _seed(conn, {"m1": LONG})
+
+        stats = store.embed(conn, encoder=FakeEncoder())
+
+        assert stats.embedded_messages == 1
+        assert stats.indexed_chunks == 0
+        assert conn.execute("SELECT COUNT(*) FROM vec.message_vec").fetchone()[0] == 0
+        assert store.reconcile(conn) == (1, 0), "reconcile rebuilds it for dim 4"
+
+    def test_a_failed_index_write_keeps_the_table_row_and_is_reported_as_unindexed(
+        self, tmp_path: Path, caplog
+    ):
+        conn, _db_path = _db(tmp_path)
+        _seed(conn, {"m1": LONG})
+        store.embed(conn, encoder=FakeEncoder())
+        store.reconcile(conn)
+        conn.execute("DROP TABLE vec.message_vec")  # the index vanishes under us
+        conn.commit()
+        _seed(conn, {"m2": LONG + " two"}, source="codex")
+
+        # _usable_index is asked once per embed() and sees nothing; force the
+        # per-batch path to find the table gone instead.
+        with caplog.at_level("WARNING", logger="agent_session_tools.embedding_store"):
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(store, "_usable_index", lambda conn, dim: True)
+                stats = store.embed(conn, encoder=FakeEncoder())
+
+        assert stats.embedded_messages == 1, "the table write already committed"
+        assert stats.indexed_chunks == 0
+        assert "sidecar vector index write failed" in caplog.text
+        assert conn.in_transaction is False
+
     def test_sessions_db_holds_no_virtual_table_so_plain_maintenance_still_works(
         self, tmp_path: Path
     ):
@@ -761,9 +833,17 @@ class TestCandidates:
         # And the doctor sees the retired-source row as hidden until the next sweep.
         assert align.alignment_report(conn, model="fake-model", dim=DIM).hidden == 1
 
-    def test_a_reused_key_does_not_resurrect_the_old_texts_vector(self, tmp_path: Path):
+    def test_a_reused_key_does_not_resurrect_the_old_texts_vector(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
         """astra (confirmation seat): after a rewrite and a re-embed the key exists again,
-        but the sidecar still answers with the OLD text's vector and distance."""
+        but the sidecar still answers with the OLD text's vector and distance.
+
+        embed() now keeps the index in step, so that drift is staged here by
+        switching the upkeep off for the re-embed (a sidecar write that failed,
+        or an index built by a release before this one): the read side must
+        still refuse the stale answer on its own.
+        """
         conn, _ = _db(tmp_path)
         encoder = FakeEncoder()
         _seed(conn, {"m": LONG})
@@ -775,9 +855,11 @@ class TestCandidates:
         )
         conn.execute("UPDATE messages SET content = ? WHERE id = 'm'", (new_text,))
         conn.commit()
-        store.embed(
-            conn, encoder=encoder
-        )  # canonical row for key m#0 exists again, new bytes
+        with monkeypatch.context() as mp:
+            mp.setattr(store, "_usable_index", lambda conn, dim: False)
+            store.embed(
+                conn, encoder=encoder
+            )  # canonical row for key m#0 exists again, new bytes
         assert (
             conn.execute(
                 "SELECT embedding FROM message_embeddings WHERE message_id='m'"

@@ -488,6 +488,10 @@ class EmbedStats:
     seconds: float
     truncated_chunks: int = 0
     swept: int = 0
+    #: Chunks also written to the sidecar vector index this run. Zero when no
+    #: usable index exists yet (``session-maint embed`` builds it; see
+    #: :func:`_index_batch`) or when a sidecar write failed and was logged.
+    indexed_chunks: int = 0
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -663,7 +667,9 @@ def embed(
             f"dim={dim}; fix SUPPORTED_MODELS before writing rows that claim the wrong dimension"
         )
 
+    index_live = _usable_index(conn, dim=dim)
     embedded_messages = chunks_written = skipped_changed = truncated_chunks = 0
+    indexed_chunks = 0
     while True:
         if budget_seconds is not None and time.monotonic() - started >= budget_seconds:
             break
@@ -677,13 +683,20 @@ def embed(
         if _after_encode is not None:
             _after_encode()
 
-        batch_messages, batch_chunks, batch_skipped, batch_truncated = _write_batch(
+        written = _write_batch(
             conn, encoded, model=model_name, dim=dim, min_content_length=min_length
         )
+        batch_messages = len(written.rows)
         embedded_messages += batch_messages
-        chunks_written += batch_chunks
-        skipped_changed += batch_skipped
-        truncated_chunks += batch_truncated
+        chunks_written += written.chunks
+        skipped_changed += written.skipped
+        truncated_chunks += written.truncated
+        if index_live and written.rows:
+            indexed = _index_batch(conn, written.rows, model=model_name)
+            if indexed is None:
+                index_live = False  # logged; reconcile() settles the gap
+            else:
+                indexed_chunks += indexed
         if batch_messages == 0:
             # Every candidate changed under us (or vanished). They are still
             # `missing`, and re-reading the same list would spin forever.
@@ -702,6 +715,7 @@ def embed(
         seconds=round(time.monotonic() - started, 3),
         truncated_chunks=truncated_chunks,
         swept=swept,
+        indexed_chunks=indexed_chunks,
     )
 
 
@@ -741,6 +755,16 @@ def _encode_batch(
     return encoded
 
 
+@dataclass(slots=True)
+class _Written:
+    """What :func:`_write_batch` committed: the rows that passed the re-check, and the counts."""
+
+    rows: list[_Encoded]
+    chunks: int = 0
+    skipped: int = 0
+    truncated: int = 0
+
+
 def _write_batch(
     conn: sqlite3.Connection,
     encoded: list[_Encoded],
@@ -748,7 +772,7 @@ def _write_batch(
     model: str,
     dim: int,
     min_content_length: int,
-) -> tuple[int, int, int, int]:
+) -> _Written:
     """Insert an encoded batch under ``BEGIN IMMEDIATE``, re-checking hash AND eligibility (D-4).
 
     The re-read joins ``sessions`` and applies the full eligibility predicate,
@@ -760,7 +784,7 @@ def _write_batch(
         min_content_length=min_content_length
     )
     conn.execute("BEGIN IMMEDIATE")
-    messages = chunks = skipped = truncated = 0
+    written = _Written(rows=[])
     try:
         for row in encoded:
             current = conn.execute(
@@ -775,7 +799,7 @@ def _write_batch(
                 # Rewritten, deleted or no longer eligible between encode and
                 # write: skipped. If it is still eligible it is still `missing`
                 # and the next run embeds the text it now has.
-                skipped += 1
+                written.skipped += 1
                 continue
             conn.executemany(
                 "INSERT OR REPLACE INTO message_embeddings "
@@ -794,14 +818,87 @@ def _write_batch(
                     for chunk_ix, _chunk, is_truncated, vector in row.chunks
                 ],
             )
-            messages += 1
-            chunks += len(row.chunks)
-            truncated += sum(1 for _ix, _c, flag, _v in row.chunks if flag)
+            written.rows.append(row)
+            written.chunks += len(row.chunks)
+            written.truncated += sum(1 for _ix, _c, flag, _v in row.chunks if flag)
     except Exception:
         conn.rollback()
         raise
     conn.commit()
-    return messages, chunks, skipped, truncated
+    return written
+
+
+def _usable_index(conn: sqlite3.Connection, *, dim: int) -> bool:
+    """Is there a sidecar ``vec0`` index of the right shape for :func:`_index_batch` to extend?
+
+    Never creates or rebuilds one: building the index is ``session-maint embed``
+    (:func:`reconcile`), which a session-close hook must not do (D-7). A missing
+    extension, an absent or wrong-shaped index, or an unreadable sidecar all
+    answer False and leave the table-only behaviour, with the reason logged.
+    """
+    main_file = _main_database_file(conn)
+    if main_file and not sidecar_path(main_file).exists():
+        # Attaching would create the (empty) sidecar file; a hook leaves no
+        # file behind that the user did not ask for.
+        logger.info("sidecar vector index not maintained this run: %s", _NO_INDEX_HINT)
+        return False
+    try:
+        _attach_sidecar(conn)
+        existing = _vec_table_sql(conn)
+    except (RuntimeError, sqlite3.Error) as exc:
+        logger.info("sidecar vector index not maintained this run: %s", exc)
+        return False
+    if existing is None:
+        logger.info("sidecar vector index not maintained this run: %s", _NO_INDEX_HINT)
+        return False
+    if f"float[{dim}]" not in existing or "+content_sha256" not in existing:
+        logger.info(
+            "sidecar vector index not maintained this run: it has another shape "
+            "than dim %d needs; 'session-maint embed' rebuilds it",
+            dim,
+        )
+        return False
+    return True
+
+
+def _index_batch(
+    conn: sqlite3.Connection, rows: list[_Encoded], *, model: str
+) -> int | None:
+    """Mirror a committed batch into the sidecar index -> chunks written, or None on failure.
+
+    Runs in its own transaction after the table commit, so the sidecar write
+    never lengthens the ``BEGIN IMMEDIATE`` the exporters wait on (D-4). The
+    sidecar is in rollback-journal mode and the table in WAL, so the two
+    commits are not atomic together: a crash between them leaves keys the next
+    :func:`reconcile` inserts, which is the index's repair path anyway. A
+    failed sidecar write is logged and reported as None; the table is already
+    committed and the vectors are not lost, only not yet searchable.
+    """
+    try:
+        conn.execute("BEGIN")
+        for row in rows:
+            for chunk_ix, _chunk, _is_truncated, vector in row.chunks:
+                key = chunk_key(row.message_id, chunk_ix)
+                # A re-embed reuses the key: vec0 has no OR REPLACE.
+                conn.execute(
+                    f"DELETE FROM {SIDECAR_SCHEMA}.{VEC_TABLE} WHERE chunk_key = ?",
+                    (key,),
+                )
+                conn.execute(
+                    f"INSERT INTO {SIDECAR_SCHEMA}.{VEC_TABLE}"
+                    "(chunk_key, embedding, content_sha256, model) VALUES (?,?,?,?)",
+                    (key, vector, row.content_sha256, model),
+                )
+        conn.commit()
+    except sqlite3.Error as exc:
+        conn.rollback()
+        logger.warning(
+            "sidecar vector index write failed; vectors are in the table and "
+            "'session-maint embed' will index them: %s",
+            exc,
+        )
+        return None
+    return sum(len(row.chunks) for row in rows)
 
 
 # ---------------------------------------------------------------------------

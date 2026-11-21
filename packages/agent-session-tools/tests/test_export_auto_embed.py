@@ -45,6 +45,7 @@ class FakeEmbedStats:
     skipped_changed: int = 1
     remaining: int = 40
     seconds: float = 3.25
+    indexed_chunks: int = 0
 
 
 class FakeStore:
@@ -147,6 +148,23 @@ class TestReady:
         out = capsys.readouterr().out.strip().splitlines()
         assert len(out) == 1, f"the hook must print exactly one line, got {out}"
         assert "12" in out[0] and "40" in out[0] and "3.2" in out[0], out[0]
+        assert "indexed" not in out[0], (
+            "no index was touched, so the line does not say so"
+        )
+
+    def test_the_one_line_says_how_many_chunks_reached_the_vector_index(
+        self,
+        conn: sqlite3.Connection,
+        install_store,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        install_store(FakeStore(stats=FakeEmbedStats(indexed_chunks=15)))
+
+        export_sessions._maybe_auto_embed(conn)
+
+        out = capsys.readouterr().out.strip().splitlines()
+        assert len(out) == 1, out
+        assert "15 chunks indexed" in out[0], out[0]
 
     def test_the_model_load_runs_offline_once_the_cache_check_passed(
         self,

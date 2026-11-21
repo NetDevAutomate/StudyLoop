@@ -225,9 +225,12 @@ def _maybe_auto_embed(conn: sqlite3.Connection) -> None:
         # process is the export and ends with it.
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         stats = store.embed(conn, budget_seconds=budget)
+        indexed = (
+            f", {stats.indexed_chunks} chunks indexed" if stats.indexed_chunks else ""
+        )
         print(
             f"semantic index: embedded {stats.embedded_messages} messages, "
-            f"{stats.remaining} remaining ({stats.seconds:.1f}s)"
+            f"{stats.remaining} remaining{indexed} ({stats.seconds:.1f}s)"
         )
     except Exception as exc:
         # Deliberately broad: the export has already committed, and a derived

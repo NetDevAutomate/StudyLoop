@@ -228,6 +228,11 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- Semantic search no longer lags the table by however long it has been since the last
+  `session-maint embed`: once the vector index exists, every embedding pass (the export hook's
+  included) writes its new vectors into the index too. On a work machine the index had fallen
+  150k vectors behind in a week and the next `session-maint embed` spent ten silent minutes
+  catching up; that reconcile is now the repair path and usually a no-op.
 - The embedding alignment check (run by `session-maint embed`, `embed-check`, `studyloop doctor`
   and the export hook) hashed every message once per chunk row instead of once per message;
   on a 264k-row table it took 17 s and ate most of the export hook's 20 s embedding budget.

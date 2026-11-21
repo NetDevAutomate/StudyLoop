@@ -1914,6 +1914,8 @@ def embed_cmd(
             f"({stats.chunks_written:,} chunk(s), {stats.truncated_chunks:,} hard-windowed) "
             f"with {stats.model} in {stats.seconds:.1f}s"
         )
+        if stats.indexed_chunks:
+            print(f"   Vector index kept in step: {stats.indexed_chunks:,} chunk(s)")
         if stats.skipped_changed:
             print(
                 f"↻  Skipped {stats.skipped_changed:,} message(s) rewritten mid-run "

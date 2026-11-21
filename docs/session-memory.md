@@ -104,7 +104,12 @@ embedded, set `semantic_search.hybrid: true` in `config.yaml` (or export
 `note` field says why when hybrid was asked for but could not run). Until
 `session-maint embed` has built the vector index, `session-db-mcp` and the web
 server do not load the query encoder at all: search stays lexical and each
-server process stays small instead of holding a model it cannot use.
+server process stays small instead of holding a model it cannot use. Once the
+index exists, every later embedding pass (including the bounded one
+`session-export` runs after each export) writes its new vectors into the index
+as well, so semantic search keeps up with the table without another
+`session-maint embed`; that command's final reconcile is then the repair path,
+not the normal one.
 
 ## Find useful history
 
