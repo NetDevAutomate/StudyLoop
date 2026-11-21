@@ -671,7 +671,7 @@ semantic_search:
 ```
 
 Embed the backlog with `session-maint embed` (`--model`, `--budget-seconds`,
-`--batch-size`, `--replace-model`), audit alignment with `session-maint
+`--batch-size`, `--replace-model`, `--lock-timeout` to outwait the export hook), audit alignment with `session-maint
 embed-check [--fix]`; `studyloop doctor` reports the same state as
 `embeddings_alignment`.
 

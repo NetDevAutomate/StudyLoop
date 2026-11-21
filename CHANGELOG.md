@@ -228,6 +228,10 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- `session-maint embed` no longer crashes with `database is locked` when the export hook that
+  runs after every Claude Code or Kiro turn is writing at the same time. It now waits for the
+  other writer (`--lock-timeout`, default 120 s) and, if the lock is still held, says which
+  process to look for and exits 1 with the batches already written kept.
 - A Kiro CLI conversation that continued after its project directory was renamed is now
   exported in full instead of stopping at the old directory's last message; its project path
   is the newest directory.

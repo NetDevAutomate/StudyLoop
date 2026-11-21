@@ -139,3 +139,56 @@ def test_embed_reports_a_refused_migration_without_a_traceback(
     assert "❌" in result.output
     assert "retired embedding layer" in result.output
     assert _query(db, "PRAGMA user_version") == 47
+
+
+def _hold_write_lock(path: Path) -> sqlite3.Connection:
+    """Another writer (the session-export hook) mid-transaction on the same database."""
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    return holder
+
+
+def test_embed_reports_a_held_write_lock_without_a_traceback(tmp_path, semantic_ready):
+    """A writer that outlasts --lock-timeout is an error line naming it, exit 1 (D-8)."""
+    db = _database_at(tmp_path / "sessions.db", CURRENT_VERSION)
+    holder = _hold_write_lock(db)
+    try:
+        result = runner.invoke(app, ["embed", "--db", str(db), "--lock-timeout", "0.2"])
+    finally:
+        holder.rollback()
+        holder.close()
+
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "❌ Database still locked after 0.2s" in result.output
+    assert "session-export" in result.output
+    assert _query(db, "SELECT COUNT(*) FROM message_embeddings") == 0
+
+
+def test_embed_waits_for_a_writer_that_releases_in_time(tmp_path, semantic_ready):
+    """The default wait outlasts one exporter pass: a lock released mid-wait is not an error."""
+    import threading
+    import time
+
+    db = _database_at(tmp_path / "sessions.db", CURRENT_VERSION)
+    locked = threading.Event()
+
+    def hold_then_release() -> (
+        None
+    ):  # sqlite3 connections are thread-bound: lock here too
+        holder = _hold_write_lock(db)
+        locked.set()
+        time.sleep(0.5)
+        holder.rollback()
+        holder.close()
+
+    writer = threading.Thread(target=hold_then_release)
+    writer.start()
+    assert locked.wait(5)
+    try:
+        result = runner.invoke(app, ["embed", "--db", str(db), "--lock-timeout", "10"])
+    finally:
+        writer.join()
+
+    assert result.exit_code == 0, result.output
+    assert "✅ Embedded 1 message(s)" in result.output

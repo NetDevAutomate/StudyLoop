@@ -1845,6 +1845,13 @@ def embed_cmd(
             help="Sweep vectors from another model/dimension first (they cannot be compared)",
         ),
     ] = False,
+    lock_timeout: Annotated[
+        float,
+        typer.Option(
+            "--lock-timeout",
+            help="Seconds to wait for another writer (the session-export hook) per batch",
+        ),
+    ] = 120.0,
 ) -> None:
     """Embed the backlog of eligible messages, then reconcile the vector index."""
     from agent_session_tools import embedding_store
@@ -1869,7 +1876,11 @@ def embed_cmd(
     if not availability.model_ok:
         print(f"⬇️  Model {model_name} is not in the local cache yet — fetching once...")
 
-    conn = sqlite3.connect(db_path)
+    # The session-export hook (fired after every Claude Code / kiro turn) runs
+    # the same batch writer; sqlite3's default 5 s busy wait lost that race on a
+    # real database. Wait for a whole exporter pass instead, and if the lock is
+    # still held report who to look for (D-8: one line, exit 1, no traceback).
+    conn = sqlite3.connect(db_path, timeout=lock_timeout)
     try:
         _migrate_or_exit(conn)
         try:
@@ -1885,6 +1896,15 @@ def embed_cmd(
             raise typer.Exit(1) from exc
         except RuntimeError as exc:
             print(f"❌ {exc}")
+            raise typer.Exit(1) from exc
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc):
+                raise
+            print(
+                f"❌ Database still locked after {lock_timeout:g}s: another writer "
+                "(session-export, session-sync) is active. Finished batches are kept; "
+                "check `pgrep -fl session-` and rerun, or raise --lock-timeout."
+            )
             raise typer.Exit(1) from exc
 
         if stats.swept:
