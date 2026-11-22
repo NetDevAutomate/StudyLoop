@@ -283,3 +283,12 @@ evidence for those capabilities. These values do not mean healthy, broken or zer
 activity. `session-context health` provides separate body-free operator capture
 receipts and backfill-gap diagnostics. It is not proof that hooks are currently
 registered or that every external archive has been enumerated.
+
+A harness whose `attempt_state` is `incomplete_attempt` has a newest capture
+attempt still recorded as `started`: a run in flight, or one its harness killed
+before it could finish (a hook timeout, a closed terminal). The next
+`session-export` run of that harness on the same machine records every such
+older attempt as `failed` with `error_class: interrupted` and a `finished_at` of
+that moment, so the state clears on its own; `interrupted_attempts` counts them
+per harness. Attempts recorded by another machine or another harness are never
+touched -- they may still be running there.

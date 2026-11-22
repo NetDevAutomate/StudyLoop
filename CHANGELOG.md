@@ -239,6 +239,12 @@ experience may change before `1.0.0`.
   agents` and `studyloop doctor --fix` rewrite an already-installed hook in place (the command
   and the hook timeout; every other byte of `~/.claude/settings.json` and `~/.codex/hooks.json`
   stays), and the doctor flags a hook without the flag or with a stale timeout.
+- A `session-export` run its harness killed no longer leaves its capture attempt `started` for
+  ever (`session-context health` showed `incomplete_attempt` for that harness until the next
+  run). The next run of the same harness on the same machine records every older unfinished
+  attempt as `failed` with `error_class: interrupted`, in the same transaction as its own
+  `started` row; attempts of other machines or other harnesses are never touched. `health`
+  counts them per harness as `interrupted_attempts` and says what `incomplete_attempt` means.
 - `session-export` no longer dies with a `database is locked` traceback when another export
   (the Claude Code, Codex or Kiro stop hook's, or the launchd sweep's) is writing at the same
   time. Exports of one database now queue behind each other on a lock file beside it

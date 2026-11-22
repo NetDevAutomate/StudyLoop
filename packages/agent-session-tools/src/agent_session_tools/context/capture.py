@@ -128,6 +128,41 @@ def _assign_applied_roots(conn, sessions: list[dict]) -> None:
         )
 
 
+#: ``error_class`` of a ``'started'`` attempt the next run found never finished.
+#: Not a Python exception name (those are CapWords), so a reader can tell a
+#: run that raised from one that was killed.
+INTERRUPTED = "interrupted"
+
+
+def finalise_interrupted_runs(
+    conn, *, harness: str, machine: str, before_rowid: int
+) -> int:
+    """Close the ``'started'`` attempts of ``harness`` on ``machine`` older than ``before_rowid``.
+
+    A run the harness killed (a hook timeout, a SIGKILL) commits its
+    ``'started'`` row at :func:`capture_run`'s start and never reaches the
+    update that finishes it, so the row stays ``'started'`` with no
+    ``finished_at`` and ``capture_health`` reports ``incomplete_attempt`` for
+    ever. The next run of the same harness on the same machine is proof that
+    the earlier one is gone -- exports of one database are serialised by the
+    lock file beside it (``export_sessions.export_lock``) -- so it marks those
+    rows ``failed`` with ``error_class='interrupted'``, ``finished_at`` the
+    time of the finalisation (the real end is unknown). Rows of another
+    machine or another harness are never touched: the attempt they describe
+    may still be running there. Only rows inserted before ``before_rowid``
+    qualify, so a run that started after the caller is left alone.
+    ``rowid`` is the ordering because ``id`` is a random uuid4 and
+    ``started_at`` can disagree with insertion order by a few milliseconds
+    when runs overlap. Returns the number of rows finalised.
+    """
+    return conn.execute(
+        "UPDATE context_capture_runs SET outcome='failed',error_class=?,finished_at=? "
+        "WHERE harness=? AND capture_machine=? AND outcome='started' "
+        "AND finished_at IS NULL AND rowid<?",
+        (INTERRUPTED, _now(), harness, machine, before_rowid),
+    ).rowcount
+
+
 def capture_run(parser_version: str):
     """Track exporter attempts without saving error bodies, credentials or inputs."""
 
@@ -142,7 +177,8 @@ def capture_run(parser_version: str):
                 )
             conn.execute("PRAGMA foreign_keys=ON")
             identity = uuid4().hex
-            conn.execute(
+            machine = socket.gethostname()
+            inserted = conn.execute(
                 """INSERT INTO context_capture_runs
               (id,harness,parser_version,capture_machine,started_at,outcome)
               VALUES (?,?,?,?,?,'started')""",
@@ -150,9 +186,18 @@ def capture_run(parser_version: str):
                     identity,
                     self.source_name,
                     parser_version,
-                    socket.gethostname(),
+                    machine,
                     _now(),
                 ),
+            )
+            # Same transaction as this run's own row: one write-lock round trip,
+            # and a reader never sees the new 'started' row beside the stale ones
+            # it supersedes (a kill between the two statements leaves neither).
+            finalise_interrupted_runs(
+                conn,
+                harness=self.source_name,
+                machine=machine,
+                before_rowid=inserted.lastrowid,
             )
             conn.commit()
             try:
@@ -278,6 +323,11 @@ def capture_health(conn) -> dict:
                     (harness, parser),
                 ).fetchall()
             )
+            interrupted = conn.execute(
+                "SELECT count(*) FROM context_capture_runs "
+                "WHERE harness=? AND outcome='failed' AND error_class=?",
+                (harness, INTERRUPTED),
+            ).fetchone()[0]
             harnesses.append(
                 {
                     "harness": harness,
@@ -290,6 +340,7 @@ def capture_health(conn) -> dict:
                     "latest_attempt": dict(zip(keys, attempt, strict=True))
                     if attempt
                     else None,
+                    "interrupted_attempts": interrupted,
                     "sessions_needing_native_backfill": legacy,
                     "native_records": native[0],
                     "native_sessions": native[1],
@@ -303,6 +354,11 @@ def capture_health(conn) -> dict:
             "scope": "operator_counts_only",
             "hook_liveness": "not_established",
             "archive_completeness": "not_established",
+            "incomplete_attempt": (
+                "the newest attempt is still 'started': a run in flight, or one the "
+                "harness killed; the next run of that harness on the same machine "
+                f"records it as failed/{INTERRUPTED} (counted in interrupted_attempts)"
+            ),
             "harnesses": harnesses,
         }
     finally:

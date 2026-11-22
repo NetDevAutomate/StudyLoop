@@ -1,6 +1,7 @@
 """Native authority, atomic projection, backfill and capture-health boundaries."""
 
 import json
+import socket
 import sqlite3
 from dataclasses import replace
 from typing import Any
@@ -600,6 +601,151 @@ def test_interrupt_rolls_back_pending_batch_and_keeps_attempt_incomplete(migrate
     conn.commit()
     assert conn.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
     assert capture_health(conn)["harnesses"][0]["attempt_state"] == "incomplete_attempt"
+
+
+# ---------------------------------------------------------------------------
+# A 'started' attempt the harness killed is closed by the next run of the same
+# harness on the same machine (EXPFOLLOW F-2). The ledger is this machine's own
+# bookkeeping (tiering_registry: LOCAL_ONLY, never replicated, no immutability
+# trigger), and capture_run already updates its rows, so finalising is allowed.
+# ---------------------------------------------------------------------------
+
+
+def _plant_started(conn, *, harness, machine, started_at="2026-11-01T00:00:00+00:00"):
+    identity = f"orphan-{harness}-{machine}-{started_at}"
+    conn.execute(
+        "INSERT INTO context_capture_runs"
+        "(id,harness,parser_version,capture_machine,started_at,outcome)"
+        " VALUES (?,?,?,?,?,'started')",
+        (identity, harness, f"{harness}-native-v1", machine, started_at),
+    )
+    conn.commit()
+    return identity
+
+
+def _run(conn, harness="codex", body=None):
+    class Exporter:
+        source_name = harness
+
+        def is_available(self):
+            return True
+
+        @capture_run(f"{harness}-native-v1")
+        def export_all(self, connection):
+            if body is not None:
+                body(connection)
+            return ExportStats()
+
+    return Exporter().export_all(conn)
+
+
+def _row(conn, identity):
+    return conn.execute(
+        "SELECT outcome,error_class,finished_at FROM context_capture_runs WHERE id=?",
+        (identity,),
+    ).fetchone()
+
+
+def test_next_run_of_the_same_harness_on_this_machine_closes_an_orphaned_attempt(
+    migrated_db,
+):
+    conn, _ = migrated_db
+    here = socket.gethostname()
+    orphan = _plant_started(conn, harness="codex", machine=here)
+    before = capture_health(conn)["harnesses"][0]
+    assert before["attempt_state"] == "incomplete_attempt"
+    assert before["interrupted_attempts"] == 0
+
+    _run(conn, "codex")
+
+    outcome, error_class, finished_at = _row(conn, orphan)
+    assert (outcome, error_class) == ("failed", "interrupted")
+    assert finished_at is not None, "finished_at is the time of the finalisation"
+    after = capture_health(conn)["harnesses"][0]
+    assert after["attempt_state"] == "completed"
+    assert after["interrupted_attempts"] == 1
+    assert "interrupted" in capture_health(conn)["incomplete_attempt"]
+    # The counters of a killed run are unknown and stay at their defaults.
+    counters = conn.execute(
+        "SELECT added,updated,skipped,errors FROM context_capture_runs WHERE id=?",
+        (orphan,),
+    ).fetchone()
+    assert tuple(counters) == (0, 0, 0, 0)
+
+
+def test_an_attempt_from_another_machine_is_never_finalised(migrated_db):
+    conn, _ = migrated_db
+    elsewhere = _plant_started(conn, harness="codex", machine="other-host")
+
+    _run(conn, "codex")
+
+    assert _row(conn, elsewhere)[0] == "started", "it may still be running there"
+
+
+def test_an_attempt_from_another_harness_is_never_finalised(migrated_db):
+    conn, _ = migrated_db
+    here = socket.gethostname()
+    other = _plant_started(conn, harness="claude_code", machine=here)
+    ours = _plant_started(conn, harness="codex", machine=here)
+
+    _run(conn, "codex")
+
+    assert _row(conn, other)[0] == "started"
+    assert _row(conn, ours)[0] == "failed"
+
+
+def test_a_newer_concurrent_attempt_is_never_finalised(migrated_db):
+    conn, _ = migrated_db
+    here = socket.gethostname()
+    newer = []
+
+    def start_another_while_running(connection):
+        # A run that begins after ours has inserted its row: a larger rowid.
+        newer.append(_plant_started(conn, harness="codex", machine=here))
+
+    _run(conn, "codex", body=start_another_while_running)
+
+    [identity] = newer
+    assert _row(conn, identity)[0] == "started", "only rows older than the run qualify"
+    # And the direct form, with the boundary explicit.
+    from agent_session_tools.context.capture import finalise_interrupted_runs
+
+    boundary = conn.execute(
+        "SELECT rowid FROM context_capture_runs WHERE id=?", (identity,)
+    ).fetchone()[0]
+    assert (
+        finalise_interrupted_runs(
+            conn, harness="codex", machine=here, before_rowid=boundary
+        )
+        == 0
+    ), "nothing older is still 'started'"
+    assert (
+        finalise_interrupted_runs(
+            conn, harness="codex", machine=here, before_rowid=boundary + 1
+        )
+        == 1
+    )
+
+
+def test_finalisation_is_committed_with_the_new_started_row(migrated_db):
+    """One transaction: the orphan's close lands with this run's 'started' row,
+    so a reader never sees the new row beside the stale one, and a run killed
+    right after its INSERT leaves the ledger exactly as it found it."""
+    conn, _ = migrated_db
+    here = socket.gethostname()
+    orphan = _plant_started(conn, harness="kiro_cli", machine=here)
+    seen = {}
+
+    def look(connection):
+        # Inside the body the run's own commit has happened: both changes visible.
+        seen["orphan"] = _row(connection, orphan)[0]
+        seen["started"] = connection.execute(
+            "SELECT count(*) FROM context_capture_runs WHERE outcome='started'"
+        ).fetchone()[0]
+
+    _run(conn, "kiro_cli", body=look)
+
+    assert seen == {"orphan": "failed", "started": 1}
 
 
 def test_digest_fallback_keeps_identical_native_records_distinct():
