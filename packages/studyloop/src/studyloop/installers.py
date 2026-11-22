@@ -252,6 +252,27 @@ EXPORT_HOOK_LOG = "$HOME/.config/studyloop/export-hook.log"
 #: (``~/.local/bin``): the ``$HOME`` form survives a home directory that moves.
 PINNED_EXPORTER = "$HOME/.local/bin/session-export"
 
+#: How long each harness lets its export hook run before killing it. Claude
+#: Code's and Codex's values are what the installers write into the hook
+#: entry; Kiro's is kiro-cli's own default for a ``stop`` hook (the shipped
+#: agent files set none).
+CLAUDE_HOOK_TIMEOUT = 30
+CODEX_HOOK_TIMEOUT = 20
+KIRO_HOOK_TIMEOUT = 10
+#: The ``--lock-timeout`` each hook's exporter runs with, a few seconds under
+#: the harness's hook timeout above. An export that queues behind another
+#: ``session-export`` (the lock file beside the database, see
+#: ``agent_session_tools.export_sessions.export_lock``) then gives up on its
+#: own, exits 1 and leaves the dated ``FAILED`` line naming the writer in
+#: :data:`EXPORT_HOOK_LOG`. Without it the exporter's 120 s default outlives
+#: the hook, the harness kills it, and nothing is logged -- which is how 13
+#: Codex runs were left half-written under the old 3 s timeout (2026-11-22).
+HOOK_LOCK_TIMEOUTS: dict[str, int] = {
+    "--claude-only": CLAUDE_HOOK_TIMEOUT - 5,
+    "--kiro-only": KIRO_HOOK_TIMEOUT - 2,
+    "--codex-only": CODEX_HOOK_TIMEOUT - 5,
+}
+
 
 def _uv_tool_bin_dir_from_uv() -> Path | None:
     """``uv tool dir --bin`` -- the directory uv installs tool executables into."""
@@ -305,10 +326,14 @@ def export_hook_command(flag: str) -> str:
     2026-09-11, see the Stage 4 record). Never silent: stdout and stderr go to
     :data:`EXPORT_HOOK_LOG` and a failure leaves a dated line with the exit
     status -- while the hook itself still exits 0, so a broken exporter can
-    never block a session from closing.
+    never block a session from closing. A flag in :data:`HOOK_LOCK_TIMEOUTS`
+    also gets its ``--lock-timeout``, so a run queued behind another export
+    fails loudly before the harness's own hook timeout kills it silently.
     """
+    lock = HOOK_LOCK_TIMEOUTS.get(flag)
+    lock_option = f" --lock-timeout {lock}" if lock is not None else ""
     return (
-        f"{pinned_exporter()} {flag} >>{EXPORT_HOOK_LOG} 2>&1 || "
+        f"{pinned_exporter()} {flag}{lock_option} >>{EXPORT_HOOK_LOG} 2>&1 || "
         f'{{ rc=$?; echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) session-export {flag} FAILED exit=$rc" '
         f">>{EXPORT_HOOK_LOG}; }}"
     )
@@ -1527,15 +1552,17 @@ def _merge_hook_group(
     event: str,
     sentinel: str,
     group: dict[str, object],
-    refresh: Callable[[str], str | None] | None = None,
+    refresh: Callable[[dict[str, object]], dict[str, object]] | None = None,
 ) -> int:
     """Merge one ``event`` hook group into a ``{"hooks": {...}}`` JSON file.
 
     Idempotent: a command already carrying ``sentinel`` is not duplicated.
-    With ``refresh``, an existing owned command is handed to it and, when it
-    returns a replacement, rewritten in place (a legacy form brought up to
-    the canonical one). Returns 1 when the file changed, else 0; ``label``
-    names the harness in error messages.
+    With ``refresh``, the existing owned hook entry is handed to it and every
+    member it returns is rewritten in place (a legacy form brought up to the
+    canonical one: the command, a hook timeout); a member the entry lacks is
+    appended to it, and members the learner added are left alone. Returns 1
+    when the file changed, else 0; ``label`` names the harness in error
+    messages.
 
     Byte-preserving, the mirror image of :func:`_remove_owned_hooks`: the file
     is the learner's (``~/.claude/settings.json`` carries every Claude Code
@@ -1578,14 +1605,28 @@ def _merge_hook_group(
         for j, entry in enumerate(entries):
             if not isinstance(entry, dict) or sentinel not in str(entry.get("command", "")):
                 continue
-            replacement = refresh(str(entry.get("command", ""))) if refresh else None
-            if replacement is None:
+            replacements = refresh(entry) if refresh else {}
+            if not replacements:
                 return 0
             found = True
-            expected["hooks"][event][i]["hooks"][j]["command"] = replacement
-            span = _json_path_span(raw, ("hooks", event, i, "hooks", j, "command"))
-            if span is not None:
-                updated = raw[: span[0]] + json.dumps(replacement) + raw[span[1] :]
+            expected["hooks"][event][i]["hooks"][j].update(replacements)
+            entry_path: tuple[str | int, ...] = ("hooks", event, i, "hooks", j)
+            updated = raw
+            for member, value in replacements.items():
+                if updated is None:
+                    break
+                # Re-walked on the edited text each time: an earlier edit moved
+                # every later offset.
+                span = _json_path_span(updated, (*entry_path, member))
+                if span is not None:
+                    updated = updated[: span[0]] + json.dumps(value) + updated[span[1] :]
+                    continue
+                entry_span = _json_path_span(updated, entry_path)
+                updated = (
+                    None
+                    if entry_span is None
+                    else _append_json_members(updated, entry_span, {member: value})
+                )
             break
         if found:
             break
@@ -1612,56 +1653,84 @@ def _merge_hook_group(
     return 1
 
 
+def _hook_refresh(
+    canonical: Mapping[str, object],
+) -> Callable[[dict[str, object]], dict[str, object]]:
+    """A ``refresh`` for :func:`_merge_hook_group` that brings an owned entry up to ``canonical``.
+
+    Every member of ``canonical`` whose value the installed entry lacks or holds
+    differently is rewritten -- the command (an older release's PATH lookup or
+    ``>/dev/null`` form, or one without ``--lock-timeout``) and the hook
+    timeout alike (the Codex hook shipped with 3 s until 2026-11-22). Members
+    the learner added beyond ``canonical`` are never touched, so the entry
+    settles on the installed shape and the merge is then a no-op.
+    """
+
+    def refresh(entry: dict[str, object]) -> dict[str, object]:
+        return {
+            member: value
+            for member, value in canonical.items()
+            if member not in entry or entry[member] != value
+        }
+
+    return refresh
+
+
 def install_claude_stop_hook(*, uninstall: bool = False) -> int:
     """Merge the session-export Stop hook into ~/.claude/settings.json.
 
     Byte-preserving read-modify-write (:func:`_merge_hook_group`) that keeps
     every existing hook and every other byte of the learner's file;
     idempotent (a hook already containing the sentinel is not duplicated).
-    An existing session-export hook in a legacy form (a PATH lookup, or output
-    discarded with ``|| true``) is rewritten in place to the canonical
-    command. Returns 1 if the file changed, else 0. ``uninstall=True``
-    removes the hook again (:func:`_remove_owned_hooks`) and returns the
-    number removed.
+    An existing session-export hook in a legacy form (a PATH lookup, output
+    discarded with ``|| true``, or the logged command without its
+    ``--lock-timeout``) is rewritten in place to the canonical command, and a
+    timeout or ``async`` member it lacks is added. Returns 1 if the file
+    changed, else 0. ``uninstall=True`` removes the hook again
+    (:func:`_remove_owned_hooks`) and returns the number removed.
     """
     settings_path = _HOME / ".claude/settings.json"
     if uninstall:
         return _remove_owned_hooks(
             settings_path, event="Stop", sentinel=_HOOK_SENTINEL, label="Claude"
         )
-    canonical = export_hook_command("--claude-only")
-
-    def refresh(command: str) -> str | None:
-        return None if hook_command_is_canonical(command, "--claude-only") else canonical
-
+    hook: dict[str, object] = {
+        "type": "command",
+        "command": export_hook_command("--claude-only"),
+        "timeout": CLAUDE_HOOK_TIMEOUT,
+        "async": True,
+    }
     return _merge_hook_group(
         settings_path,
         label="Claude",
         event="Stop",
         sentinel=_HOOK_SENTINEL,
-        group={
-            "matcher": "",
-            "hooks": [
-                {
-                    "type": "command",
-                    "command": canonical,
-                    "timeout": 30,
-                    "async": True,
-                }
-            ],
-        },
-        refresh=refresh,
+        group={"matcher": "", "hooks": [hook]},
+        refresh=_hook_refresh(hook),
     )
 
 
-def _merge_session_end_hook(path: Path, *, label: str, sentinel: str, hook: dict) -> int:
+def _merge_session_end_hook(
+    path: Path,
+    *,
+    label: str,
+    sentinel: str,
+    hook: dict[str, object],
+    refresh: Callable[[dict[str, object]], dict[str, object]] | None = None,
+) -> int:
     """Merge one ``SessionEnd`` command hook into a ``{"hooks": {...}}`` JSON file.
 
     :func:`_merge_hook_group` for the Codex and Grok registries: byte-preserving,
-    idempotent on ``sentinel``. Returns 1 if the hook was added, else 0.
+    idempotent on ``sentinel``. Returns 1 if the hook was added or, with
+    ``refresh``, brought up to date, else 0.
     """
     return _merge_hook_group(
-        path, label=label, event="SessionEnd", sentinel=sentinel, group={"hooks": [hook]}
+        path,
+        label=label,
+        event="SessionEnd",
+        sentinel=sentinel,
+        group={"hooks": [hook]},
+        refresh=refresh,
     )
 
 
@@ -1670,23 +1739,28 @@ def install_codex_session_end_hook(*, uninstall: bool = False) -> int:
 
     Codex loads global hooks from this file for CLI and app sessions. Existing
     hook groups are preserved; StudyLoop owns only the command carrying its
-    sentinel. Codex asks the user to trust new command-hook hashes before the
-    first execution — the installer cannot and must not bypass that review.
-    ``uninstall=True`` removes that command again.
+    sentinel, and an owned entry in an older form (the ``>/dev/null 2>&1 ||
+    true`` command, the 3 s timeout) is rewritten in place to the pinned,
+    logged command with :data:`CODEX_HOOK_TIMEOUT`. Codex asks the user to
+    trust new command-hook hashes before the first execution — the installer
+    cannot and must not bypass that review. ``uninstall=True`` removes that
+    command again.
     """
     if uninstall:
         return _remove_owned_hooks(
             _codex_hooks_path(), event="SessionEnd", sentinel=_CODEX_HOOK_SENTINEL, label="Codex"
         )
+    hook: dict[str, object] = {
+        "type": "command",
+        "command": export_hook_command("--codex-only"),
+        "timeout": CODEX_HOOK_TIMEOUT,
+    }
     return _merge_session_end_hook(
         _codex_hooks_path(),
         label="Codex",
         sentinel=_CODEX_HOOK_SENTINEL,
-        hook={
-            "type": "command",
-            "command": f"{_CODEX_HOOK_SENTINEL} >/dev/null 2>&1 || true",
-            "timeout": 3,
-        },
+        hook=hook,
+        refresh=_hook_refresh(hook),
     )
 
 

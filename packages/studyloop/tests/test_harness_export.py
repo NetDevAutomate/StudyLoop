@@ -195,6 +195,38 @@ class TestHookWritersPreserveBytes:
         assert path.read_text(encoding="utf-8") == planted
 
     def test_a_legacy_command_is_rewritten_in_place_without_reflowing(self, home: Path):
+        """The work Mac's form: the older inline command, hook timeout and ``async`` present.
+
+        Only the command's string value changes, JSON-encoded as the file holds
+        it (the canonical line contains quotes of its own); the members the
+        installer would write are already there with the installer's values,
+        so nothing is appended.
+        """
+        legacy = "/Users/someone/.local/bin/session-export --claude-only >/dev/null 2>&1 || true"
+        entry = '{"type": "command", "command": LEGACY, "timeout": 30, "async": true}'
+        planted = (
+            "{\n"
+            '    "theme": "caf\u00e9",\n'
+            '    "hooks": {\n'
+            '        "Stop": [\n'
+            f"            {self.LEARNER_GROUP},\n"
+            f'            {{"matcher": "", "hooks": [{entry}]}}\n'
+            "        ]\n"
+            "    }\n"
+            "}\n"
+        ).replace("LEGACY", json.dumps(legacy))
+        path = self._plant(home, planted)
+
+        assert installers.install_claude_stop_hook() == 1
+
+        canonical = json.dumps(installers.export_hook_command("--claude-only"))
+        assert path.read_text(encoding="utf-8") == planted.replace(json.dumps(legacy), canonical)
+        assert installers.install_claude_stop_hook() == 0
+
+    def test_a_bare_legacy_entry_gains_the_timeout_and_async_members(self, home: Path):
+        """An owned entry with only ``type`` and ``command``: the command is
+        rewritten in place and the two members the installer writes are appended
+        to that entry, in the entry's own one-line layout; no other byte moves."""
         legacy = "/Users/someone/.local/bin/session-export --claude-only >/dev/null 2>&1 || true"
         planted = (
             "{\n"
@@ -211,11 +243,39 @@ class TestHookWritersPreserveBytes:
 
         assert installers.install_claude_stop_hook() == 1
 
-        # Only the command's string value changes, JSON-encoded as the file
-        # holds it (the canonical line contains quotes of its own).
         canonical = json.dumps(installers.export_hook_command("--claude-only"))
-        assert path.read_text(encoding="utf-8") == planted.replace(json.dumps(legacy), canonical)
+        expected = planted.replace(json.dumps(legacy), canonical + ', "timeout": 30, "async": true')
+        assert path.read_text(encoding="utf-8") == expected
         assert installers.install_claude_stop_hook() == 0
+
+    def test_the_logged_command_without_lock_timeout_is_rewritten_in_place(self, home: Path):
+        """The macbook's form (installed by the 2026-09-12 release): pinned and
+        logged but without ``--lock-timeout``. The merge keys on the sentinel,
+        finds the command non-canonical and replaces only its string value."""
+        pinned = installers.export_hook_command("--claude-only")
+        without_lock = pinned.replace(" --lock-timeout 25", "")
+        assert without_lock != pinned and "session-export --claude-only" in without_lock
+        entry = '{"type": "command", "command": OLD, "timeout": 30, "async": true}'
+        planted = (
+            "{\n"
+            '    "hooks": {\n'
+            '        "Stop": [\n'
+            f'            {{"matcher": "", "hooks": [{entry}]}},\n'
+            f"            {self.LEARNER_GROUP}\n"
+            "        ]\n"
+            "    }\n"
+            "}\n"
+        ).replace("OLD", json.dumps(without_lock))
+        path = self._plant(home, planted)
+
+        assert installers.install_claude_stop_hook() == 1
+        assert path.read_text(encoding="utf-8") == planted.replace(
+            json.dumps(without_lock), json.dumps(pinned)
+        )
+        assert installers.install_claude_stop_hook() == 0
+        assert installers.install_claude_stop_hook(uninstall=True) == 1
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data == {"hooks": {"Stop": [json.loads(self.LEARNER_GROUP)]}}
 
     def test_removal_refuses_an_edit_it_cannot_verify(self, home: Path):
         """Duplicate ``hooks`` keys: JSON keeps the last, the byte walk finds the first."""
@@ -286,7 +346,111 @@ class TestCodexSessionEndHook:
     def test_creates_global_hooks_file(self, home: Path):
         assert installers.install_codex_session_end_hook() == 1
         path = home / ".codex/hooks.json"
-        assert "session-export --codex-only" in path.read_text()
+        data = json.loads(path.read_text())
+        [group] = data["hooks"]["SessionEnd"]
+        [hook] = group["hooks"]
+        assert hook == {
+            "type": "command",
+            "command": installers.export_hook_command("--codex-only"),
+            "timeout": installers.CODEX_HOOK_TIMEOUT,
+        }
+        # Pinned and logged like the Claude and Kiro hooks; the exporter gives
+        # up 5 s before Codex would kill it (observed runs max at 5.1 s, so the
+        # old 3 s timeout killed them mid-write).
+        assert installers.CODEX_HOOK_TIMEOUT == 20
+        assert " --lock-timeout 15 " in hook["command"]
+        assert "/dev/null" not in hook["command"] and "|| true" not in hook["command"]
+
+    def test_the_installed_three_second_hook_is_brought_up_to_date_in_place(self, home: Path):
+        """What every machine had before 2026-11-22: the PATH command with its
+        output discarded under a 3 s timeout, beside the learner's own hooks.
+        The command and the timeout are rewritten in place; every other byte
+        -- the SessionStart groups, the 4-space layout, the key order Codex
+        wrote -- stays, and the merge is then a no-op."""
+        planted = (
+            "{\n"
+            '    "hooks": {\n'
+            '        "SessionEnd": [\n'
+            "            {\n"
+            '                "hooks": [\n'
+            "                    {\n"
+            '                        "command": '
+            '"session-export --codex-only >/dev/null 2>&1 || true",\n'
+            '                        "timeout": 3,\n'
+            '                        "type": "command"\n'
+            "                    }\n"
+            "                ]\n"
+            "            }\n"
+            "        ],\n"
+            '        "SessionStart": [\n'
+            "            {\n"
+            '                "hooks": [\n'
+            "                    {\n"
+            '                        "command": '
+            "\"'/Users/someone/.local/bin/jcode' setup-hotkey\",\n"
+            '                        "timeout": 5,\n'
+            '                        "type": "command"\n'
+            "                    }\n"
+            "                ],\n"
+            '                "matcher": "startup|resume"\n'
+            "            }\n"
+            "        ]\n"
+            "    }\n"
+            "}\n"
+        )
+        path = home / ".codex/hooks.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(planted, encoding="utf-8")
+
+        assert installers.install_codex_session_end_hook() == 1
+
+        canonical = json.dumps(installers.export_hook_command("--codex-only"))
+        expected = planted.replace(
+            '"session-export --codex-only >/dev/null 2>&1 || true"', canonical
+        ).replace('"timeout": 3,', '"timeout": 20,')
+        assert path.read_text(encoding="utf-8") == expected
+        assert installers.install_codex_session_end_hook() == 0
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["hooks"]["SessionStart"][0]["hooks"][0]["timeout"] == 5, "not ours, untouched"
+
+        assert installers.install_codex_session_end_hook(uninstall=True) == 1
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert "SessionEnd" not in data["hooks"] and "SessionStart" in data["hooks"]
+
+    def test_an_owned_entry_without_a_timeout_gains_one(self, home: Path):
+        path = home / ".codex/hooks.json"
+        path.parent.mkdir(parents=True)
+        planted = (
+            '{"hooks": {"SessionEnd": [{"hooks": [{"type": "command", '
+            '"command": "session-export --codex-only >/dev/null 2>&1 || true"}]}]}}\n'
+        )
+        path.write_text(planted, encoding="utf-8")
+
+        assert installers.install_codex_session_end_hook() == 1
+
+        canonical = json.dumps(installers.export_hook_command("--codex-only"))
+        assert path.read_text(encoding="utf-8") == planted.replace(
+            '"session-export --codex-only >/dev/null 2>&1 || true"',
+            canonical + ', "timeout": 20',
+        )
+        assert installers.install_codex_session_end_hook() == 0
+
+    def test_a_learner_timeout_above_ours_is_still_reset_but_other_members_stay(self, home: Path):
+        """The installer owns ``command`` and ``timeout``; a member it never
+        writes (``statusMessage`` here) is the learner's and survives."""
+        path = home / ".codex/hooks.json"
+        path.parent.mkdir(parents=True)
+        entry = {
+            "type": "command",
+            "command": installers.export_hook_command("--codex-only"),
+            "timeout": 60,
+            "statusMessage": "exporting",
+        }
+        path.write_text(json.dumps({"hooks": {"SessionEnd": [{"hooks": [entry]}]}}, indent=2))
+
+        assert installers.install_codex_session_end_hook() == 1
+        [hook] = json.loads(path.read_text())["hooks"]["SessionEnd"][0]["hooks"]
+        assert hook == {**entry, "timeout": installers.CODEX_HOOK_TIMEOUT}
 
 
 # ---------------------------------------------------------------------------

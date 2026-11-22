@@ -228,6 +228,17 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- The Claude Code, Codex and Kiro export hooks now pass `--lock-timeout` a few seconds under
+  their harness's hook timeout (Claude Code 25 s under 30 s, Kiro 8 s under kiro-cli's 10 s
+  default, Codex 15 s under 20 s), so an export queued behind another `session-export` gives
+  up with its one-line reason and the dated `FAILED exit=1` line in
+  `~/.config/studyloop/export-hook.log` instead of being killed silently when the hook times
+  out. The Codex hook also moves from the `>/dev/null 2>&1 || true` PATH command under a 3 s
+  timeout -- which killed exports mid-write (its runs take up to 5 s) and hid the fact -- to
+  the same pinned, logged command the other two run, under a 20 s timeout. `studyloop install
+  agents` and `studyloop doctor --fix` rewrite an already-installed hook in place (the command
+  and the hook timeout; every other byte of `~/.claude/settings.json` and `~/.codex/hooks.json`
+  stays), and the doctor flags a hook without the flag or with a stale timeout.
 - `session-export` no longer dies with a `database is locked` traceback when another export
   (the Claude Code, Codex or Kiro stop hook's, or the launchd sweep's) is writing at the same
   time. Exports of one database now queue behind each other on a lock file beside it

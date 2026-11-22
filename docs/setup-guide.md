@@ -861,7 +861,10 @@ Exports of the same database queue behind each other: a run that finds another
 `session-export` (a stop hook's, the launchd sweep's) holding the lock file beside
 the database waits for it and says whom it waits for. `--lock-timeout` (default
 120 s) bounds that wait and SQLite's own wait for other writers; a lock still held
-at the deadline is one line naming the writer and exit code 1. See the
+at the deadline is one line naming the writer and exit code 1. The installed stop
+hooks pass a `--lock-timeout` under their harness's hook timeout (Claude Code 25 s,
+Kiro 8 s, Codex 15 s) so a queued hook export fails with a logged reason rather
+than being killed silently. See the
 [CLI reference](cli-reference.md#concurrent-exports).
 
 The reliability candidate also adds `session-repair`: inspect an existing database

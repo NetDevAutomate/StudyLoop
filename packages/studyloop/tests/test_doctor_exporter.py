@@ -89,6 +89,44 @@ class TestHookCommand:
         assert len(commands) == 1
         assert installers.hook_command_is_canonical(commands[0], "--kiro-only")
 
+    @pytest.mark.parametrize(
+        ("flag", "harness_timeout", "lock_timeout"),
+        [
+            ("--claude-only", installers.CLAUDE_HOOK_TIMEOUT, 25),
+            ("--kiro-only", installers.KIRO_HOOK_TIMEOUT, 8),
+            ("--codex-only", installers.CODEX_HOOK_TIMEOUT, 15),
+        ],
+    )
+    def test_each_hook_gives_up_on_the_lock_before_its_harness_kills_it(
+        self, flag: str, harness_timeout: int, lock_timeout: int
+    ) -> None:
+        """An export queued behind another ``session-export`` waits on the lock
+        file for its ``--lock-timeout``; set under the harness's hook timeout,
+        the exporter exits 1 with its one-line reason and the hook logs the
+        dated FAILED line. Left at the 120 s default the harness would kill
+        the hook first and the log would show nothing (how 13 Codex runs were
+        left half-written under the old 3 s timeout)."""
+        cmd = installers.export_hook_command(flag)
+        assert f" {flag} --lock-timeout {lock_timeout} >>" in cmd
+        assert lock_timeout < harness_timeout
+        assert installers.HOOK_LOCK_TIMEOUTS[flag] == lock_timeout
+        # The FAILED line keeps its shape: the doctor's and the log reader's
+        # `session-export <flag> FAILED exit=` key is unchanged.
+        assert f"session-export {flag} FAILED exit=$rc" in cmd
+
+    def test_a_flag_without_a_harness_timeout_gets_no_lock_timeout(self) -> None:
+        assert "--lock-timeout" not in installers.export_hook_command("--grok-only")
+
+    def test_the_three_kiro_agents_share_the_command(self) -> None:
+        repo_root = Path(__file__).resolve().parents[3]
+        for name in ("studyloop", "study-mentor", "study-plan-architect"):
+            data = json.loads((repo_root / f"agents/kiro/{name}.json").read_text())
+            [command] = [h["command"] for h in data["hooks"]["stop"]]
+            assert command == installers.export_hook_command("--kiro-only"), name
+            # kiro-cli's default stop-hook timeout applies (the template sets none);
+            # the exporter's lock wait sits under it.
+            assert " --lock-timeout 8 " in command
+
 
 class TestClaudeMerge:
     def _settings(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hooks: dict) -> Path:
@@ -128,6 +166,116 @@ class TestClaudeMerge:
         assert "unpinned" in result.message
         installers.install_claude_stop_hook()
         assert _claude_hook_result().status == "pass"
+
+    def test_the_logged_command_without_lock_timeout_is_legacy_until_fixed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The hook the 2026-09-12 release installed: pinned and logged, but its
+        exporter waits the 120 s default on the lock file and Claude kills the
+        hook at 30 s with nothing logged. The doctor flags it and ``--fix``'s
+        merge rewrites the command in place."""
+        canonical = installers.export_hook_command("--claude-only")
+        older = canonical.replace(" --lock-timeout 25", "")
+        path = self._settings(
+            tmp_path,
+            monkeypatch,
+            {
+                "Stop": [
+                    {
+                        "matcher": "",
+                        "hooks": [
+                            {"type": "command", "command": older, "timeout": 30, "async": True}
+                        ],
+                    }
+                ]
+            },
+        )
+        result = _claude_hook_result()
+        assert result.status == "warn" and result.fix_auto is True
+        assert "--lock-timeout" in result.message
+        assert installers.install_claude_stop_hook() == 1
+        assert _claude_hook_result().status == "pass"
+        [hook] = json.loads(path.read_text())["hooks"]["Stop"][0]["hooks"]
+        assert hook["command"] == canonical and hook["timeout"] == 30
+
+    def test_a_hook_timeout_below_the_lock_timeout_is_legacy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A 10 s hook timeout would kill the exporter before its 25 s lock wait ends."""
+        canonical = installers.export_hook_command("--claude-only")
+        self._settings(
+            tmp_path,
+            monkeypatch,
+            {
+                "Stop": [
+                    {
+                        "matcher": "",
+                        "hooks": [{"type": "command", "command": canonical, "timeout": 10}],
+                    }
+                ]
+            },
+        )
+        assert _claude_hook_result().status == "warn"
+        assert installers.install_claude_stop_hook() == 1
+        assert _claude_hook_result().status == "pass"
+
+
+class TestCodexHookCheck:
+    def _hooks(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: dict) -> Path:
+        home = tmp_path / "home"
+        (home / ".codex").mkdir(parents=True)
+        path = home / ".codex/hooks.json"
+        path.write_text(json.dumps({"hooks": {"SessionEnd": [{"hooks": [entry]}]}}))
+        monkeypatch.setattr(installers, "_HOME", home)
+        return path
+
+    def test_the_three_second_dev_null_hook_is_legacy_until_fixed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from studyloop.doctor.harness import _codex_hook_result
+
+        path = self._hooks(
+            tmp_path,
+            monkeypatch,
+            {
+                "command": "session-export --codex-only >/dev/null 2>&1 || true",
+                "timeout": 3,
+                "type": "command",
+            },
+        )
+        result = _codex_hook_result()
+        assert result.status == "warn" and result.fix_auto is True
+        assert "unpinned" in result.message and "timeout" in result.message
+        assert installers.install_codex_session_end_hook() == 1
+        assert _codex_hook_result().status == "pass"
+        [hook] = json.loads(path.read_text())["hooks"]["SessionEnd"][0]["hooks"]
+        assert hook["command"] == installers.export_hook_command("--codex-only")
+        assert hook["timeout"] == installers.CODEX_HOOK_TIMEOUT == 20
+
+    def test_the_canonical_command_under_a_stale_timeout_is_legacy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from studyloop.doctor.harness import _codex_hook_result
+
+        self._hooks(
+            tmp_path,
+            monkeypatch,
+            {
+                "command": installers.export_hook_command("--codex-only"),
+                "timeout": 3,
+                "type": "command",
+            },
+        )
+        assert _codex_hook_result().status == "warn"
+
+    def test_a_missing_hook_is_still_the_missing_row(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from studyloop.doctor.harness import _codex_hook_result
+
+        monkeypatch.setattr(installers, "_HOME", tmp_path / "home")
+        result = _codex_hook_result()
+        assert result.status == "warn" and "missing" in result.message
 
 
 class TestKiroHookCheck:

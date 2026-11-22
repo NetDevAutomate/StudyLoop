@@ -210,6 +210,20 @@ All installed hooks run `session-export --<harness>-only` best-effort and never
 block session close. Codex reviews and trusts a newly installed command-hook
 hash on first use; StudyLoop does not bypass that security prompt.
 
+The Claude Code, Codex and Kiro hooks run the same pinned, logged command
+(`$HOME/.local/bin/session-export --<harness>-only --lock-timeout N
+>>~/.config/studyloop/export-hook.log`, with a dated `FAILED exit=` line when the
+exporter fails) and each passes a `--lock-timeout` a few seconds under its
+harness's own hook timeout: Claude Code 25 s under a 30 s hook, Kiro 8 s under
+kiro-cli's 10 s default, Codex 15 s under a 20 s hook. An export that queues
+behind another `session-export` (see [concurrent
+exports](cli-reference.md#concurrent-exports)) then gives up on its own and the
+log says which writer it waited for; left at the exporter's 120 s default the
+harness would kill the hook first, silently. Re-running `studyloop install
+agents` (or `studyloop doctor --fix`) brings an older installed hook up to this
+form in place: the command and the hook timeout are rewritten, the other hooks
+in the file keep their bytes.
+
 Check both layers (skill/query and hook/export), or repair them, with:
 
 ```bash

@@ -18,9 +18,13 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from studyloop import installers
 from studyloop.doctor.models import CheckResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # Reference installer symbols through the module (not by direct import) so a
 # test patching ``studyloop.installers._HARNESS_EXPORT`` / ``_HOME`` is seen
@@ -51,20 +55,26 @@ def _steering_result(tool: str) -> CheckResult:
 
 
 def _legacy_hook_result(tool: str, name: str) -> CheckResult:
-    """A hook that exports, but through PATH or with its output discarded.
+    """A hook that exports, but not with the command the installer writes today.
 
-    That shape is how the live database was migrated by an unpinned checkout and
-    how the resulting export failures stayed invisible (Stage 4 record, incident
-    addendum); ``--fix`` rewrites it to :func:`installers.export_hook_command`.
+    Unpinned (through PATH), output discarded, without the ``--lock-timeout``
+    that makes a queued export give up before the harness kills it, or with a
+    stale hook timeout. The first two shapes are how the live database was
+    migrated by an unpinned checkout and how the resulting export failures
+    stayed invisible (Stage 4 record, incident addendum); the last two are how
+    13 Codex runs were killed half-written under a 3 s timeout (2026-11-22).
+    ``--fix`` rewrites the entry to :func:`installers.export_hook_command`
+    and the installer's timeout.
     """
     return CheckResult(
         category="harness",
         name=name,
         status="warn",
-        message=f"{tool}: session-export hook runs an unpinned command or discards its output; "
-        f"a failing export would be silent",
+        message=f"{tool}: session-export hook runs an unpinned command, discards its output, "
+        f"lacks --lock-timeout or has a stale hook timeout; a failing or queued export would "
+        f"be silent",
         fix_command="studyloop doctor --fix",
-        fix_note="rewrites the hook to the pinned, logged command",
+        fix_note="rewrites the hook to the pinned, logged command with its timeouts",
         fix_auto=True,
     )
 
@@ -84,7 +94,10 @@ def _claude_hook_result() -> CheckResult:
                     command = str(h.get("command", ""))
                     if installers._HOOK_SENTINEL in command:
                         present = True
-                        canonical = installers.hook_command_is_canonical(command, "--claude-only")
+                        canonical = (
+                            installers.hook_command_is_canonical(command, "--claude-only")
+                            and h.get("timeout") == installers.CLAUDE_HOOK_TIMEOUT
+                        )
         except (OSError, json.JSONDecodeError):
             present = False
     if present and canonical:
@@ -208,23 +221,36 @@ def _kiro_hook_result() -> CheckResult:
 
 
 def _json_session_end_hook_result(
-    tool: str, path: Path, sentinel: str, *, label: str, fix_verb: str
+    tool: str,
+    path: Path,
+    sentinel: str,
+    *,
+    label: str,
+    fix_verb: str,
+    canonical: Callable[[dict], bool] | None = None,
 ) -> CheckResult:
-    """Check a ``{"hooks": {"SessionEnd": [...]}}`` file for the export command."""
+    """Check a ``{"hooks": {"SessionEnd": [...]}}`` file for the export command.
+
+    With ``canonical``, an owned entry it rejects is reported as a legacy hook
+    (:func:`_legacy_hook_result`) rather than a pass.
+    """
     present = False
+    current = True
     if path.exists():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             groups = (data.get("hooks", {}) or {}).get("SessionEnd", []) or []
-            present = any(
-                sentinel in str(hook.get("command", ""))
-                for group in groups
-                if isinstance(group, dict)
-                for hook in group.get("hooks", [])
-                if isinstance(hook, dict)
-            )
+            for group in groups:
+                if not isinstance(group, dict):
+                    continue
+                for hook in group.get("hooks", []):
+                    if isinstance(hook, dict) and sentinel in str(hook.get("command", "")):
+                        present = True
+                        current = canonical(hook) if canonical else True
         except (OSError, json.JSONDecodeError, AttributeError):
             present = False
+    if present and not current:
+        return _legacy_hook_result(tool, f"session_export_hook_{tool}")
     return CheckResult(
         category="harness",
         name=f"session_export_hook_{tool}",
@@ -240,6 +266,14 @@ def _json_session_end_hook_result(
     )
 
 
+def _codex_hook_is_current(hook: dict) -> bool:
+    """The pinned, logged ``--codex-only`` command under the installer's timeout."""
+    return (
+        installers.hook_command_is_canonical(str(hook.get("command", "")), "--codex-only")
+        and hook.get("timeout") == installers.CODEX_HOOK_TIMEOUT
+    )
+
+
 def _codex_hook_result() -> CheckResult:
     return _json_session_end_hook_result(
         "codex",
@@ -247,6 +281,7 @@ def _codex_hook_result() -> CheckResult:
         installers._CODEX_HOOK_SENTINEL,
         label="Codex",
         fix_verb="merges",
+        canonical=_codex_hook_is_current,
     )
 
 

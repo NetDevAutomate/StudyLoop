@@ -708,6 +708,11 @@ not cover (`session-sync`, `session-maint embed`, the MCP servers) are waited
 for by SQLite's own busy wait with the same deadline. `--lock-timeout` (default
 120 s) is that deadline; a lock still held at the end is one `❌` line naming the
 writer to look for and exit code 1, with the batches already committed kept.
+The installed stop hooks set it under their harness's hook timeout (Claude Code
+`--lock-timeout 25` under 30 s, Kiro 8 under 10 s, Codex 15 under 20 s), so a
+hook's export that cannot get the lock in time exits 1 and leaves its dated
+`FAILED exit=1` line in `~/.config/studyloop/export-hook.log` instead of being
+killed by the harness with nothing logged.
 
 ### Install & Export Examples
 
