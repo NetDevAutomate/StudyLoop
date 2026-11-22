@@ -857,6 +857,13 @@ session-export --obsidian --obsidian-backfill   # one-time: all history
 Supported `--sources` values: `kiro`, `codex`, `claude`, `grok`, `opencode`, and `pi`.
 Repeat `--sources` when selecting more than one.
 
+Exports of the same database queue behind each other: a run that finds another
+`session-export` (a stop hook's, the launchd sweep's) holding the lock file beside
+the database waits for it and says whom it waits for. `--lock-timeout` (default
+120 s) bounds that wait and SQLite's own wait for other writers; a lock still held
+at the deadline is one line naming the writer and exit code 1. See the
+[CLI reference](cli-reference.md#concurrent-exports).
+
 The reliability candidate also adds `session-repair`: inspect an existing database
 first, then explicitly apply recovery with a backup. Follow the
 [conversation memory guide](session-memory.md) for repair, verification and limits.

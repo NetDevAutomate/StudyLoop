@@ -228,6 +228,14 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- `session-export` no longer dies with a `database is locked` traceback when another export
+  (the Claude Code, Codex or Kiro stop hook's, or the launchd sweep's) is writing at the same
+  time. Exports of one database now queue behind each other on a lock file beside it
+  (`sessions.db.lock`), a waiting run says which export it waits for, and the database
+  connection waits the same `--lock-timeout` (default 120 s, as `session-maint embed`) for
+  writers the lock file does not cover. A lock still held at the deadline is one line naming
+  the writer and exit 1, with the batches already committed kept. Before, the connection gave
+  up after sqlite3's 5 s default.
 - Semantic search no longer lags the table by however long it has been since the last
   `session-maint embed`: once the vector index exists, every embedding pass (the export hook's
   included) writes its new vectors into the index too. On a work machine the index had fallen

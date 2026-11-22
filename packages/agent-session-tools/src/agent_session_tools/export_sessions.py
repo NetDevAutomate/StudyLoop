@@ -11,16 +11,25 @@ Supported sources:
 - grok: Grok Build (~/.grok/sessions/, searched recursively for chat_history.jsonl, or $GROK_HOME/sessions/)
 """
 
+import errno
 import importlib
 import os
 import shutil
 import sqlite3
-from contextlib import nullcontext
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no advisory file locks
+    fcntl = None
 
 from agent_session_tools.config_loader import (
     get_db_path,
@@ -66,6 +75,98 @@ CLAUDE_DIR = Path.home() / ".claude"
 KIRO_DB = Path.home() / "Library/Application Support/kiro-cli/data.sqlite3"
 SCHEMA_FILE = Path(__file__).parent / "schema.sql"
 DEFAULT_DB = get_db_path(config)
+
+#: Seconds an export waits for another writer before giving up. One exporter
+#: pass (capture plus the bounded embed step) fits well inside it; matches
+#: ``session-maint embed --lock-timeout``.
+DEFAULT_LOCK_TIMEOUT = 120.0
+
+
+class ExportLocked(RuntimeError):
+    """Another session-export still held the database's lock file at the deadline."""
+
+    def __init__(self, holder: str, lock_path: Path, timeout: float) -> None:
+        super().__init__(f"{holder} still holds {lock_path} after {timeout:g}s")
+        self.holder = holder
+        self.lock_path = lock_path
+        self.timeout = timeout
+
+
+def export_lock_path(db_path: Path) -> Path:
+    """The advisory lock file for one database: ``sessions.db.lock`` beside it."""
+    return db_path.with_name(db_path.name + ".lock")
+
+
+def _describe_holder(fd: int) -> str:
+    """Name the exporter holding the lock from what it wrote: ``session-export --claude-only (pid N)``."""
+    try:
+        text = os.pread(fd, 512, 0).decode("utf-8", "replace").strip()
+    except OSError:
+        text = ""
+    pid, _, argv = text.partition(" ")
+    if not pid.isdigit():
+        return "another session-export"
+    return f"{argv or 'session-export'} (pid {pid})"
+
+
+@contextmanager
+def export_lock(db_path: Path, timeout: float) -> Iterator[None]:
+    """Hold the database's lock file for a whole export run.
+
+    Three exporters can start at once on one machine: the Claude Code / Codex /
+    Kiro stop hooks fire after every turn, the launchd sweep runs on a timer,
+    and a session-end mandate runs ``session-export --kiro-only`` by hand. SQLite
+    only serialises them statement by statement, and its busy wait cannot say
+    who the other writer is. ``flock`` serialises whole runs instead: the
+    kernel releases it when the holder exits, however it exits, so there is
+    no stale lock to age out, and the holder's pid and arguments are written
+    into the file so a waiter can name it.
+
+    Waits up to ``timeout`` seconds, announcing once whom it waits for, then
+    raises :class:`ExportLocked`. A filesystem without ``flock`` (some network
+    mounts) degrades to SQLite's own busy wait with one warning line.
+    """
+    if fcntl is None:
+        yield
+        return
+    lock_path = export_lock_path(db_path)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        deadline = time.monotonic() + timeout
+        announced = False
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES):
+                    print(
+                        f"warning: no advisory lock on {lock_path.parent} "
+                        f"({exc.strerror}); relying on SQLite's busy wait"
+                    )
+                    break
+                if time.monotonic() >= deadline:
+                    raise ExportLocked(
+                        _describe_holder(fd), lock_path, timeout
+                    ) from None
+                if not announced:
+                    print(
+                        f"⏳ waiting for {_describe_holder(fd)} to finish "
+                        f"(up to {timeout:g}s)...",
+                        flush=True,
+                    )
+                    announced = True
+                time.sleep(0.2)
+        argv = " ".join([Path(sys.argv[0]).name or "session-export", *sys.argv[1:]])
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, f"{os.getpid()} {argv}\n".encode(), 0)
+        yield
+    finally:
+        # Closing the descriptor releases the flock. The file stays: unlinking
+        # it would let a newcomer lock a fresh inode while a waiter still
+        # spins on the old one.
+        os.close(fd)
 
 
 def _reconcile_legacy_base_tables(conn: sqlite3.Connection) -> None:
@@ -125,13 +226,19 @@ def _reconcile_legacy_base_tables(conn: sqlite3.Connection) -> None:
         pristine.close()
 
 
-def init_db(db_path: str) -> sqlite3.Connection:
-    """Initialize database with schema and run migrations."""
+def init_db(db_path: str, lock_timeout: float = 5.0) -> sqlite3.Connection:
+    """Initialize database with schema and run migrations.
+
+    ``lock_timeout`` is how long any statement waits for another writer
+    (SQLite's busy wait). The 5 s default is sqlite3's own and suits the
+    one-off bootstraps (web server, tiering); an export passes the longer
+    ``--lock-timeout`` because it shares the file with the stop hooks.
+    """
     import os
 
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path.resolve().as_uri(), uri=True)
+    conn = sqlite3.connect(path.resolve().as_uri(), uri=True, timeout=lock_timeout)
     conn.row_factory = sqlite3.Row
 
     # Restrict permissions — session data may contain sensitive conversations
@@ -139,7 +246,7 @@ def init_db(db_path: str) -> sqlite3.Connection:
 
     # Enable WAL mode for better concurrent access
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(f"PRAGMA busy_timeout={int(lock_timeout * 1000)}")
     conn.execute("PRAGMA foreign_keys=ON")
 
     # Bring any legacy-shaped base tables up to what schema.sql references
@@ -246,10 +353,40 @@ def _run_export(
     obsidian_vault: Path | None = None,
     obsidian_backfill: bool = False,
     obsidian_dry_run: bool = False,
+    lock_timeout: float = DEFAULT_LOCK_TIMEOUT,
 ) -> None:
-    """Core export logic shared by all entry points."""
+    """Core export logic shared by all entry points.
+
+    One exporter at a time per database (:func:`export_lock`); every statement
+    inside then waits up to ``lock_timeout`` for the writers the lock file does
+    not cover (``session-sync``, the MCP servers, ``session-maint embed``).
+    """
+    with export_lock(output_path, lock_timeout):
+        _export_under_lock(
+            output_path,
+            sources,
+            incremental,
+            obsidian=obsidian,
+            obsidian_vault=obsidian_vault,
+            obsidian_backfill=obsidian_backfill,
+            obsidian_dry_run=obsidian_dry_run,
+            lock_timeout=lock_timeout,
+        )
+
+
+def _export_under_lock(
+    output_path: Path,
+    sources: set[str],
+    incremental: bool,
+    obsidian: bool | None = None,
+    obsidian_vault: Path | None = None,
+    obsidian_backfill: bool = False,
+    obsidian_dry_run: bool = False,
+    lock_timeout: float = DEFAULT_LOCK_TIMEOUT,
+) -> None:
+    """The export proper; the caller holds this database's lock file."""
     print(f"Exporting to: {output_path}")
-    conn = init_db(str(output_path))
+    conn = init_db(str(output_path), lock_timeout=lock_timeout)
 
     # Snapshot (id -> updated_at) before export so we can cheaply identify the
     # sessions actually touched this run for a targeted Obsidian export. Two
@@ -502,6 +639,16 @@ def export(
             help="Print what would be written to the vault without writing any files.",
         ),
     ] = False,
+    lock_timeout: Annotated[
+        float,
+        typer.Option(
+            "--lock-timeout",
+            help=(
+                "Seconds to wait for another writer (a stop hook's session-export, "
+                "session-sync, session-maint embed) before exiting 1"
+            ),
+        ),
+    ] = DEFAULT_LOCK_TIMEOUT,
 ) -> None:
     """Export AI coding assistant sessions to SQLite database.
 
@@ -563,15 +710,39 @@ def export(
         export_sources = set(SOURCE_CHOICES)
 
     incremental = not full
-    _run_export(
-        output_path,
-        export_sources,
-        incremental,
-        obsidian=obsidian,
-        obsidian_vault=obsidian_vault,
-        obsidian_backfill=obsidian_backfill,
-        obsidian_dry_run=obsidian_dry_run,
-    )
+    # Two writers can still hold the file past --lock-timeout: another exporter
+    # (its lock file names it) or a writer the lock file does not cover (SQLite
+    # says only "database is locked"). Either way: one line, exit 1, no
+    # traceback; batches already committed are kept. Same contract as
+    # `session-maint embed` (D-8).
+    try:
+        _run_export(
+            output_path,
+            export_sources,
+            incremental,
+            obsidian=obsidian,
+            obsidian_vault=obsidian_vault,
+            obsidian_backfill=obsidian_backfill,
+            obsidian_dry_run=obsidian_dry_run,
+            lock_timeout=lock_timeout,
+        )
+    except ExportLocked as exc:
+        print(
+            f"❌ {exc.holder} still holds {exc.lock_path} after {exc.timeout:g}s. "
+            "Rerun when it has finished (`pgrep -fl session-export`), "
+            "or raise --lock-timeout."
+        )
+        raise typer.Exit(1) from exc
+    except sqlite3.OperationalError as exc:
+        if "locked" not in str(exc):
+            raise
+        print(
+            f"❌ Database still locked after {lock_timeout:g}s: another writer "
+            "(session-sync, session-maint embed, an MCP server) is active. "
+            "Finished batches are kept; check `pgrep -fl session-` and rerun, "
+            "or raise --lock-timeout."
+        )
+        raise typer.Exit(1) from exc
 
 
 def main() -> int:

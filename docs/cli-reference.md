@@ -696,6 +696,19 @@ one that was simply unchanged.
 Use `--full` to ignore change-detection and re-import every session (every
 unchanged session then re-imports as `updated` instead of `skipped`).
 
+### Concurrent exports
+
+Several things run `session-export` against the same database: the stop hooks of
+Claude Code, Codex and Kiro after every turn, the launchd sweep, and a manual run
+at the end of a session. Only one export runs per database at a time: each run
+holds an advisory lock file beside the database (`sessions.db.lock`) and a run
+that finds it held waits for the holder, naming it (`⏳ waiting for
+session-export --claude-only (pid 4242) to finish`). Writers the lock file does
+not cover (`session-sync`, `session-maint embed`, the MCP servers) are waited
+for by SQLite's own busy wait with the same deadline. `--lock-timeout` (default
+120 s) is that deadline; a lock still held at the end is one `❌` line naming the
+writer to look for and exit code 1, with the batches already committed kept.
+
 ### Install & Export Examples
 
 ```bash
@@ -718,6 +731,7 @@ session-export --opencode-only
 session-export --pi-only
 session-export --grok-only
 session-export --full
+session-export --kiro-only --lock-timeout 300   # outwait a long-running export or sync
 ```
 
 ### Obsidian Vault Export (opt-in)
