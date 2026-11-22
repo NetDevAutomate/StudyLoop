@@ -120,6 +120,7 @@ studyloop install tools [--repo-root PATH] [--sync|--skip-sync] [--force|--no-fo
                                           # Install global CLI entrypoints from repo
 studyloop install agents [--repo-root PATH] [--uninstall]
                                           # Install (or remove) agent definitions for detected tools
+studyloop install sweep [--uninstall]     # Schedule session-export every 2 h (launchd / systemd user timer)
 studyloop config init                     # Advanced/legacy config initializer
 studyloop config show                     # Display current configuration
 studyloop self-test                       # Lightweight post-install smoke check
@@ -714,6 +715,31 @@ hook's export that cannot get the lock in time exits 1 and leaves its dated
 `FAILED exit=1` line in `~/.config/studyloop/export-hook.log` instead of being
 killed by the harness with nothing logged.
 
+### Scheduled sweep
+
+`studyloop install sweep` schedules a full `session-export` (every source) every
+two hours as the safety net for what the stop hooks miss: a harness without a
+hook, a hook its harness killed, a session closed while the machine slept. On
+macOS it writes `~/Library/LaunchAgents/com.studyloop.export-sweep.plist`
+(`StartInterval` 7200, `RunAtLoad` off because the hooks already export at
+session end and a login burst is when exports collide), loads it with
+`launchctl bootstrap gui/$UID` (falling back to `launchctl load`) and retires the
+hand-made `com.taylaand.session-export` and `com.sessionweaver.export-sweep`
+jobs where it finds them. On Linux it writes the systemd user units
+`~/.config/systemd/user/studyloop-export-sweep.{service,timer}` (`OnBootSec`
+15 min, `OnUnitActiveSec` 2 h, `Persistent`) and runs `systemctl --user
+daemon-reload` and `enable --now`; on a headless host run `loginctl enable-linger
+$USER` once, or the user timer only runs while you are logged in. Either way the
+sweep runs the pinned
+exporter with `--lock-timeout 600`, so it outwaits any hook run rather than
+competing with it, and logs to
+`~/.local/share/studyloop/logs/export-sweep.{log,err}`. Re-running the command
+is a no-op when the definition on disk is current and loaded;
+`--uninstall` unloads and removes it. `studyloop doctor` reports the sweep
+under `harness` (`export_sweep`): a hand-made job still installed, or a
+definition that differs from this release's, is a warning that names the
+command to run; no sweep at all is informational.
+
 ### Install & Export Examples
 
 ```bash
@@ -724,6 +750,8 @@ studyloop install agents --tool claude --tool kiro
 studyloop install agents --tool opencode
 studyloop install agents --tool pi
 studyloop install agents --tool grok
+studyloop install sweep
+studyloop install sweep --uninstall
 
 session-export
 session-export --sources claude --sources codex

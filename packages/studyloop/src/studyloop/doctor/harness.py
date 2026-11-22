@@ -295,6 +295,59 @@ def _grok_hook_result() -> CheckResult:
     )
 
 
+def _sweep_result() -> CheckResult | None:
+    """The scheduled export sweep (``studyloop install sweep``), read from disk only.
+
+    ``pass`` when this machine carries the repo-owned definition as the
+    installer writes it; ``warn`` when a hand-made launchd sweep is still
+    installed or the definition is out of date (``fix_auto`` stays False: a
+    background job is installed by an explicit ``studyloop install sweep``,
+    not as a side effect of ``--fix``); ``info`` when there is no sweep at
+    all -- the stop hooks export at session end, so it is optional. No row on
+    a platform without a supported scheduler.
+    """
+    state = installers.export_sweep_state()
+    if state.scheduler is None:
+        return None
+    if state.current and not state.legacy_present:
+        return CheckResult(
+            category="harness",
+            name="export_sweep",
+            status="pass",
+            message=f"export sweep: {state.scheduler} {installers.SWEEP_LABEL} installed "
+            f"(every {installers.SWEEP_INTERVAL_SECONDS // 3600} h)",
+        )
+    if state.legacy_present:
+        labels = ", ".join(state.legacy_present)
+        return CheckResult(
+            category="harness",
+            name="export_sweep",
+            status="warn",
+            message=f"export sweep: hand-made launchd job(s) {labels} still installed"
+            + ("" if state.current else f"; the repo-owned {installers.SWEEP_LABEL} is not"),
+            fix_command="studyloop install sweep",
+            fix_note="installs the repo-owned sweep and retires the hand-made jobs",
+        )
+    if state.installed:
+        return CheckResult(
+            category="harness",
+            name="export_sweep",
+            status="warn",
+            message="export sweep: definition differs from what this release installs",
+            fix_command="studyloop install sweep",
+            fix_note="rewrites and reloads the sweep definition",
+        )
+    return CheckResult(
+        category="harness",
+        name="export_sweep",
+        status="info",
+        message="export sweep: not installed; stop hooks still export at session end",
+        fix_command="studyloop install sweep",
+        fix_note=f"schedules session-export every {installers.SWEEP_INTERVAL_SECONDS // 3600} h "
+        f"({state.scheduler})",
+    )
+
+
 def _executable_result(command: str) -> CheckResult:
     present = shutil.which(command) is not None
     purpose = {
@@ -352,4 +405,6 @@ def check_harness_export() -> list[CheckResult]:
                     '"--pi-only"',
                 )
             )
+    if (sweep := _sweep_result()) is not None:
+        results.append(sweep)
     return results

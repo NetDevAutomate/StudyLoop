@@ -1806,6 +1806,316 @@ def install_grok_session_end_hook(*, uninstall: bool = False) -> int:
     )
 
 
+# ---------------------------------------------------------------------------
+# Scheduled export sweep: one repo-owned definition per scheduler
+# ---------------------------------------------------------------------------
+#
+# The stop hooks export at session end; the sweep is the safety net for what
+# they miss (a harness without a hook, a hook the harness killed, a session
+# closed with the machine asleep). Before 2026-11-22 every machine carried a
+# hand-made launchd job under its own label and interval and the Linux hosts
+# had none; `studyloop install sweep` replaces them with this one definition.
+
+#: launchd label (macOS) and systemd unit stem (Linux) of the sweep.
+SWEEP_LABEL = "com.studyloop.export-sweep"
+SWEEP_UNIT = "studyloop-export-sweep"
+#: Every two hours. RunAtLoad is deliberately off: the hooks already export at
+#: session end, and a burst at login is exactly when exports collide.
+SWEEP_INTERVAL_SECONDS = 7200
+#: The sweep has no harness timeout to fit under, so it outwaits any hook run.
+SWEEP_LOCK_TIMEOUT = 600
+#: The hand-made jobs this installer retires (bootout + plist removed), per
+#: machine: the work Mac's and the two personal Macs'.
+LEGACY_SWEEP_LABELS = ("com.taylaand.session-export", "com.sessionweaver.export-sweep")
+
+if TYPE_CHECKING:
+    #: Runs one scheduler command and returns its completed process; injected by
+    #: tests so launchctl/systemctl are never called there.
+    CommandRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
+
+
+def _run_capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """The default :data:`CommandRunner`: run, capture, never raise on exit status."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError as exc:  # the binary itself is missing
+        return subprocess.CompletedProcess(cmd, 127, "", str(exc))
+
+
+@dataclass(frozen=True, slots=True)
+class SweepReport:
+    """What :func:`install_export_sweep` did, for the CLI to print and tests to check."""
+
+    scheduler: str  # "launchd" | "systemd"
+    files: tuple[Path, ...]  # the definition files written or removed
+    changed: int  # files written or removed
+    activated: bool | None  # loaded/enabled after the run; None on uninstall
+    legacy_removed: tuple[str, ...]  # legacy launchd labels retired
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SweepState:
+    """What is on disk, for the doctor: no scheduler is spoken to."""
+
+    scheduler: str | None  # None on a platform without a supported scheduler
+    files: tuple[Path, ...]
+    installed: bool  # every definition file present
+    current: bool  # and byte-identical to what install would write
+    legacy_present: tuple[str, ...]
+
+
+def _sweep_scheduler(platform: str | None = None) -> str | None:
+    system = platform or sys.platform
+    if system == "darwin":
+        return "launchd"
+    if system.startswith("linux"):
+        return "systemd"
+    return None
+
+
+def sweep_exporter_path() -> Path:
+    """The exporter the sweep runs: :func:`pinned_exporter` with ``$HOME`` expanded.
+
+    launchd and systemd do not expand shell variables in a program path.
+    """
+    pinned = pinned_exporter()
+    if pinned.startswith("$HOME/"):
+        return _HOME / pinned[len("$HOME/") :]
+    return Path(pinned)
+
+
+def _sweep_log_dir() -> Path:
+    return _HOME / ".local/share/studyloop/logs"
+
+
+def _sweep_path_env(scheduler: str) -> str:
+    """A PATH for the scheduler's bare environment.
+
+    ``session-export`` spawns ``session-sync`` after a run and may call ``uv``
+    tools; launchd and a systemd user service start with almost nothing on
+    PATH, so the uv tool bin dir comes first, then Homebrew (macOS) and the
+    system directories.
+    """
+    dirs = [str(sweep_exporter_path().parent)]
+    if scheduler == "launchd":
+        dirs += ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    else:
+        dirs += ["/usr/local/bin", "/usr/bin", "/bin"]
+    return ":".join(dict.fromkeys(dirs))
+
+
+def _launchd_plist_path(label: str = SWEEP_LABEL) -> Path:
+    return _HOME / "Library/LaunchAgents" / f"{label}.plist"
+
+
+def sweep_launchd_plist() -> bytes:
+    """The ``com.studyloop.export-sweep`` LaunchAgent, as plistlib writes it."""
+    import plistlib
+
+    logs = _sweep_log_dir()
+    return plistlib.dumps(
+        {
+            "Label": SWEEP_LABEL,
+            "ProgramArguments": [
+                str(sweep_exporter_path()),
+                "--lock-timeout",
+                str(SWEEP_LOCK_TIMEOUT),
+            ],
+            "StartInterval": SWEEP_INTERVAL_SECONDS,
+            "RunAtLoad": False,
+            "EnvironmentVariables": {"PATH": _sweep_path_env("launchd")},
+            "StandardOutPath": str(logs / "export-sweep.log"),
+            "StandardErrorPath": str(logs / "export-sweep.err"),
+        },
+        sort_keys=False,
+    )
+
+
+def _systemd_unit_dir() -> Path:
+    return _HOME / ".config/systemd/user"
+
+
+def sweep_systemd_units() -> dict[Path, str]:
+    """The ``studyloop-export-sweep`` user service and timer, by path."""
+    logs = _sweep_log_dir()
+    unit_dir = _systemd_unit_dir()
+    service = (
+        "[Unit]\n"
+        "Description=StudyLoop session-export sweep (the stop hooks export at session end)\n"
+        "\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"ExecStart={sweep_exporter_path()} --lock-timeout {SWEEP_LOCK_TIMEOUT}\n"
+        f"Environment=PATH={_sweep_path_env('systemd')}\n"
+        f"StandardOutput=append:{logs / 'export-sweep.log'}\n"
+        f"StandardError=append:{logs / 'export-sweep.err'}\n"
+    )
+    timer = (
+        "[Unit]\n"
+        "Description=Run the StudyLoop session-export sweep every 2 h\n"
+        "\n"
+        "[Timer]\n"
+        "OnBootSec=15min\n"
+        f"OnUnitActiveSec={SWEEP_INTERVAL_SECONDS // 3600}h\n"
+        "Persistent=true\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+    return {
+        unit_dir / f"{SWEEP_UNIT}.service": service,
+        unit_dir / f"{SWEEP_UNIT}.timer": timer,
+    }
+
+
+def export_sweep_state(platform: str | None = None) -> SweepState:
+    """What the sweep looks like on disk (the doctor's view; nothing is run)."""
+    scheduler = _sweep_scheduler(platform)
+    if scheduler is None:
+        return SweepState(None, (), False, False, ())
+    if scheduler == "launchd":
+        expected: dict[Path, bytes] = {_launchd_plist_path(): sweep_launchd_plist()}
+        legacy = tuple(
+            label for label in LEGACY_SWEEP_LABELS if _launchd_plist_path(label).exists()
+        )
+    else:
+        expected = {path: text.encode("utf-8") for path, text in sweep_systemd_units().items()}
+        legacy = ()
+    installed = all(path.exists() for path in expected)
+    current = installed and all(path.read_bytes() == body for path, body in expected.items())
+    return SweepState(scheduler, tuple(expected), installed, current, legacy)
+
+
+def _write_if_changed(path: Path, body: bytes) -> int:
+    """Write ``body`` at ``path`` unless it is already there byte for byte; 1 if written."""
+    try:
+        if path.read_bytes() == body:
+            return 0
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return 1
+
+
+def _install_launchd_sweep(*, uninstall: bool, run: CommandRunner, uid: int) -> SweepReport:
+    plist = _launchd_plist_path()
+    domain = f"gui/{uid}"
+    service = f"{domain}/{SWEEP_LABEL}"
+    notes: list[str] = []
+
+    if uninstall:
+        changed = 0
+        booted_out = run(["launchctl", "bootout", service]).returncode == 0
+        if plist.exists():
+            if not booted_out:
+                run(["launchctl", "unload", str(plist)])
+            plist.unlink()
+            changed = 1
+        return SweepReport("launchd", (plist,), changed, None, (), tuple(notes))
+
+    # The hand-made jobs first, so two sweeps never run side by side.
+    retired: list[str] = []
+    for label in LEGACY_SWEEP_LABELS:
+        legacy_plist = _launchd_plist_path(label)
+        booted_out = run(["launchctl", "bootout", f"{domain}/{label}"]).returncode == 0
+        if legacy_plist.exists():
+            legacy_plist.unlink()
+            retired.append(label)
+        elif booted_out:
+            retired.append(label)
+            notes.append(f"{label} was loaded without a plist; unloaded")
+
+    _sweep_log_dir().mkdir(parents=True, exist_ok=True)
+    loaded = run(["launchctl", "print", service]).returncode == 0
+    changed = _write_if_changed(plist, sweep_launchd_plist())
+    if loaded and not changed:
+        return SweepReport("launchd", (plist,), 0, True, tuple(retired), tuple(notes))
+    if loaded:
+        # launchd reads the plist at bootstrap time only.
+        run(["launchctl", "bootout", service])
+    done = run(["launchctl", "bootstrap", domain, str(plist)])
+    if done.returncode != 0:
+        notes.append(f"launchctl bootstrap failed ({done.stderr.strip() or done.returncode})")
+        done = run(["launchctl", "load", str(plist)])
+        if done.returncode != 0:
+            raise InstallError(
+                f"Wrote {plist} but neither `launchctl bootstrap {domain}` nor "
+                f"`launchctl load` would load it: {done.stderr.strip() or done.returncode}"
+            )
+        notes.append("loaded with `launchctl load` instead")
+    return SweepReport("launchd", (plist,), changed, True, tuple(retired), tuple(notes))
+
+
+def _install_systemd_sweep(*, uninstall: bool, run: CommandRunner) -> SweepReport:
+    units = sweep_systemd_units()
+    files = tuple(units)
+    timer = f"{SWEEP_UNIT}.timer"
+    notes: list[str] = []
+
+    if uninstall:
+        run(["systemctl", "--user", "disable", "--now", timer])
+        changed = 0
+        for path in files:
+            if path.exists():
+                path.unlink()
+                changed += 1
+        if changed:
+            run(["systemctl", "--user", "daemon-reload"])
+        return SweepReport("systemd", files, changed, None, (), tuple(notes))
+
+    _sweep_log_dir().mkdir(parents=True, exist_ok=True)
+    changed = sum(_write_if_changed(path, text.encode("utf-8")) for path, text in units.items())
+    if changed:
+        run(["systemctl", "--user", "daemon-reload"])
+    enabled = run(["systemctl", "--user", "is-enabled", timer]).returncode == 0
+    active = run(["systemctl", "--user", "is-active", timer]).returncode == 0
+    if changed or not (enabled and active):
+        done = run(["systemctl", "--user", "enable", "--now", timer])
+        if done.returncode != 0:
+            raise InstallError(
+                f"Wrote {', '.join(str(p) for p in files)} but `systemctl --user enable --now "
+                f"{timer}` failed: {done.stderr.strip() or done.returncode}"
+            )
+    return SweepReport("systemd", files, changed, True, (), tuple(notes))
+
+
+def install_export_sweep(
+    *,
+    uninstall: bool = False,
+    runner: CommandRunner | None = None,
+    platform: str | None = None,
+    uid: int | None = None,
+) -> SweepReport:
+    """Install (or remove) the scheduled ``session-export`` sweep for this machine.
+
+    macOS: ``~/Library/LaunchAgents/com.studyloop.export-sweep.plist``
+    (:func:`sweep_launchd_plist`), loaded with ``launchctl bootstrap gui/$UID``
+    and ``launchctl load`` as the fallback; the hand-made jobs in
+    :data:`LEGACY_SWEEP_LABELS` are booted out and their plists removed first.
+    Linux: ``~/.config/systemd/user/studyloop-export-sweep.{service,timer}``
+    (:func:`sweep_systemd_units`), ``daemon-reload`` and ``enable --now``.
+    Idempotent: a definition already on disk byte for byte and already loaded
+    costs no write and no reload. ``runner`` runs the scheduler commands
+    (tests inject one; nothing here is ever run in a test), ``platform`` and
+    ``uid`` default to this process's. Any other platform is an
+    :class:`InstallError`.
+    """
+    scheduler = _sweep_scheduler(platform)
+    if scheduler is None:
+        raise InstallError(
+            f"No scheduler for {platform or sys.platform}: the sweep is installed as a "
+            "launchd agent on macOS or a systemd user timer on Linux"
+        )
+    run = runner or _run_capture
+    if scheduler == "launchd":
+        return _install_launchd_sweep(
+            uninstall=uninstall, run=run, uid=os.getuid() if uid is None else uid
+        )
+    return _install_systemd_sweep(uninstall=uninstall, run=run)
+
+
 def find_repo_root(start: Path | None = None) -> Path | None:
     """Locate the repository root when running from a source checkout."""
     candidates = []
@@ -2285,12 +2595,16 @@ def ensure_review_database() -> Path:
 
 __all__ = [
     "InstallError",
+    "SweepReport",
+    "SweepState",
     "detect_available_agent_tools",
     "ensure_default_config",
     "ensure_review_database",
     "ensure_review_directories",
+    "export_sweep_state",
     "find_repo_root",
     "install_agent_definitions",
+    "install_export_sweep",
     "install_workspace_tools",
     "mcp_registration_status",
     "register_grok_mcp_servers",

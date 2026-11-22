@@ -871,6 +871,27 @@ The reliability candidate also adds `session-repair`: inspect an existing databa
 first, then explicitly apply recovery with a backup. Follow the
 [conversation memory guide](session-memory.md) for repair, verification and limits.
 
+### Schedule a sweep
+
+The stop hooks export each session as it ends. For what they miss (a harness
+without a hook, a hook its harness killed, a session closed while the machine
+slept) schedule a full export every two hours:
+
+```bash
+studyloop install sweep              # launchd agent on macOS, systemd user timer on Linux
+studyloop install sweep --uninstall  # unload and remove it again
+```
+
+On macOS this writes and loads `~/Library/LaunchAgents/com.studyloop.export-sweep.plist`
+and retires a hand-made `com.taylaand.session-export` or `com.sessionweaver.export-sweep`
+job if one is there; on Linux it writes and enables
+`~/.config/systemd/user/studyloop-export-sweep.{service,timer}` (on a headless host,
+`loginctl enable-linger $USER` once so the timer runs without a login session). The
+sweep logs to
+`~/.local/share/studyloop/logs/export-sweep.{log,err}` and waits up to 600 s for a
+running hook export instead of competing with it. `studyloop doctor` reports it under
+`harness`. Details in the [CLI reference](cli-reference.md#scheduled-sweep).
+
 ### Verify it's working
 
 ```bash
@@ -946,7 +967,8 @@ See [conversation memory and sync](session-memory.md#sync-permitted-databases).
 ## Scheduling Status
 
 Scheduled sync is not currently shipped. Use system cron/launchd manually if
-needed, or track scheduling in the roadmap.
+needed, or track scheduling in the roadmap. The scheduled *export* sweep is
+shipped: `studyloop install sweep` (see [Schedule a sweep](#schedule-a-sweep)).
 
 ## Windows (WSL2)
 

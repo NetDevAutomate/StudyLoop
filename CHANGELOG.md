@@ -9,6 +9,18 @@ experience may change before `1.0.0`.
 
 ### Added
 
+- `studyloop install sweep [--uninstall]` schedules a full `session-export` every two hours as
+  the safety net for what the stop hooks miss. On macOS it writes and loads the launchd agent
+  `~/Library/LaunchAgents/com.studyloop.export-sweep.plist` (`StartInterval` 7200, `RunAtLoad`
+  off, `--lock-timeout 600`, logs under `~/.local/share/studyloop/logs/`) with
+  `launchctl bootstrap gui/$UID` (falling back to `launchctl load`) and retires the hand-made
+  `com.taylaand.session-export` and `com.sessionweaver.export-sweep` jobs where it finds them;
+  on Linux it writes and enables the systemd user units
+  `~/.config/systemd/user/studyloop-export-sweep.{service,timer}` (`OnBootSec` 15 min,
+  `OnUnitActiveSec` 2 h, `Persistent`). Re-running it changes nothing when the definition is
+  current and loaded. `studyloop doctor` gains an `export_sweep` row under `harness`: a
+  hand-made job still installed or a stale definition warns and names the command, no sweep
+  is informational.
 - `session-sync forks <peer>` writes a per-peer decision sheet of the sessions sync leaves
   untouched on both machines. For each one it says which machine holds the original file,
   whether one copy's text contains the other's, and whether any of your own messages would be

@@ -11,6 +11,7 @@ from studyloop.installers import (
     _AGENT_CHOICES,
     InstallError,
     install_agent_definitions,
+    install_export_sweep,
     install_workspace_tools,
     require_repo_root,
 )
@@ -84,6 +85,37 @@ def install_agents(repo_root: Path | None, tools: tuple[str, ...], uninstall: bo
     if not uninstall:
         for line in _plan_capability_lines():
             console.print(line)
+
+
+@install_group.command(name="sweep")
+@click.option("--uninstall", is_flag=True, help="Remove the scheduled sweep instead.")
+def install_sweep(uninstall: bool) -> None:
+    """Install (or remove) the scheduled session-export sweep for this machine.
+
+    macOS: a launchd agent, com.studyloop.export-sweep, every 2 h; the
+    hand-made com.taylaand.session-export and com.sessionweaver.export-sweep
+    jobs are retired. Linux: a systemd user timer, studyloop-export-sweep,
+    every 2 h. The stop hooks still export at session end; the sweep catches
+    what they miss.
+    """
+    try:
+        report = install_export_sweep(uninstall=uninstall)
+    except InstallError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if uninstall:
+        verb = "Removed" if report.changed else "No"
+        console.print(f"[green]{verb} {report.scheduler} export sweep.[/green]")
+    else:
+        state = "loaded" if report.activated else "not loaded"
+        verb = "Installed" if report.changed else "Already current"
+        console.print(f"[green]{verb}: {report.scheduler} export sweep ({state}).[/green]")
+    for path in report.files:
+        console.print(f"  {path}")
+    for label in report.legacy_removed:
+        console.print(f"  retired legacy sweep: {label}")
+    for note in report.notes:
+        console.print(f"  [yellow]{note}[/yellow]")
 
 
 def _plan_capability_lines() -> list[str]:
