@@ -20,6 +20,14 @@ from .staging import Stage, StagedSnapshot
 
 MAX_ROWS = 100_000
 MAX_BYTES = 32 * 1024 * 1024
+#: Bound on one sealed metadata packet (an offer, acceptance, receipt or control
+#: batch), separate from the ``MAX_BYTES`` snapshot body. An offer's manifest
+#: names every object a staged body carries (``MAX_STAGED_ROWS`` of them) at
+#: roughly 100 bytes an entry (kind plus a 64-hex id), so it needs about a
+#: hundred times the room a snapshot body does. Under the former 32 MiB bound a
+#: 368k-object personal scope was refused as "Replica metadata exceeds transfer
+#: limit" (2026-11-29). 128 MiB covers the full manifest bound with headroom.
+MAX_METADATA_BYTES = 128 * 1024 * 1024
 
 
 class SnapshotTooLarge(ReplicaError):

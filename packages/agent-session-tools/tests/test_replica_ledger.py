@@ -2312,10 +2312,21 @@ def test_offer_manifest_may_name_every_object_of_a_staged_body(pair):
         ReplicaError, match="object manifest: 1000001 entries, limit 1000000"
     ):
         ledger._objects(_manifest(MAX_STAGED_ROWS + 1), limit=MAX_STAGED_ROWS)
-    # Inside _offer the 32 MiB packet bound is reached first (~42 bytes an
-    # entry, so ~800k entries); that is a bound on the sealed offer as a
-    # whole, not a second manifest rule.
+    # The sealed offer as a whole is bounded by MAX_METADATA_BYTES (128 MiB,
+    # about 100 bytes a real entry, so the full MAX_STAGED_ROWS manifest fits);
+    # a manifest one entry over the row bound is refused by the row rule, not
+    # by a byte bound reached first (which was the case at 32 MiB, ~800k entries).
     value["objects"] = _manifest(MAX_STAGED_ROWS + 1)
+    reseal(value)
+    with pytest.raises(
+        ReplicaError, match="object manifest: 1000001 entries, limit 1000000"
+    ):
+        ledger._offer(value)
+    # The byte bound still exists for an oversized sealed packet.
+    from agent_session_tools.replication.snapshot import MAX_METADATA_BYTES
+
+    value["objects"] = _manifest(MAX_ROWS + 1)
+    value["plan"] = {**value["plan"], "padding": "x" * MAX_METADATA_BYTES}
     reseal(value)
     with pytest.raises(ReplicaError, match="oversized replica metadata"):
         ledger._offer(value)

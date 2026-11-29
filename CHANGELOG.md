@@ -240,6 +240,13 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- A sealed `session-sync` metadata packet (an offer with its object manifest, an acceptance, a
+  receipt, a control batch) and the wire frame that carries it are now bounded at 128 MiB
+  (`MAX_METADATA_BYTES`), separate from the 32 MiB snapshot body. An offer names every object a
+  staged body carries, about 100 bytes an entry, so the shared 32 MiB bound refused a
+  368k-object `personal` scope with "Replica metadata exceeds transfer limit" although the
+  manifest was within its 1,000,000-entry rule. Both ends enforce the bound; peers must run the
+  same release.
 - A refused `session-sync` request now names its reason. When the far side raises a
   `ReplicaError` (a fixed literal such as "Peer instance changed; managed reconciliation is
   required" or "Snapshot exceeds transfer limits"), `serve` carries that text in the

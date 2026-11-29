@@ -17,7 +17,14 @@ from ..context.store import ContextStore, _hash, _json, _now
 from .content import apply_in_transaction
 from .policy import PeerPolicy, ReplicaError, check_plan, hello, same_grant, state
 from .retention import PeerContribution
-from .snapshot import MAX_BYTES, MAX_ROWS, _select, export_snapshot, export_staged
+from .snapshot import (
+    MAX_BYTES,
+    MAX_METADATA_BYTES,
+    MAX_ROWS,
+    _select,
+    export_snapshot,
+    export_staged,
+)
 from .staging import MAX_STAGED_ROWS
 
 OBJECTS = {
@@ -48,7 +55,7 @@ def _write(path):
 
 def _seal(value):
     result = {**value, "id": _hash(_json(value))}
-    if len(_json(result).encode()) > MAX_BYTES:
+    if len(_json(result).encode()) > MAX_METADATA_BYTES:
         raise ReplicaError("Replica metadata exceeds transfer limit")
     return result
 
@@ -56,7 +63,7 @@ def _seal(value):
 def _checked(value, contract, fields):
     if not isinstance(value, dict) or set(value) != {"id", "contract", *fields}:
         raise ReplicaError("Malformed replica metadata")
-    if len(_json(value).encode()) > MAX_BYTES or value["contract"] != contract:
+    if len(_json(value).encode()) > MAX_METADATA_BYTES or value["contract"] != contract:
         raise ReplicaError("Unsupported or oversized replica metadata")
     if _hash(_json({k: v for k, v in value.items() if k != "id"})) != value["id"]:
         raise ReplicaError("Replica metadata binding failed")
@@ -80,7 +87,7 @@ def _objects(value, *, controls=False, limit=MAX_ROWS):
     their senders page at. An offer's manifest names one entry per replicated
     object, and a staged transfer may carry ``MAX_STAGED_ROWS`` rows, so an
     offer is checked against that bound (and, like every sealed packet,
-    against ``MAX_BYTES``). Before this, the first push of a 134,738-object
+    against ``MAX_METADATA_BYTES``). Before this, the first push of a 134,738-object
     database was refused here with a message that named nothing.
     """
     if not isinstance(value, list) or len(value) > limit:

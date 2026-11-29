@@ -10,10 +10,12 @@ import time
 from typing import Any, Callable
 
 from .policy import ReplicaError
-from .snapshot import MAX_BYTES
+from .snapshot import MAX_METADATA_BYTES
 
 MARKER = "session-replica-stdio-v1"
-MAX_FRAME = MAX_BYTES + 1024 * 1024
+# A frame carries one request or reply: at most a sealed metadata packet (an
+# offer with its full manifest) or a snapshot body, whichever is larger.
+MAX_FRAME = MAX_METADATA_BYTES + 1024 * 1024
 MAX_SESSION_BYTES = 4 * 1024 * 1024 * 1024
 MAX_REQUESTS = 4096
 #: How often the server tells a waiting client that an operation is still
