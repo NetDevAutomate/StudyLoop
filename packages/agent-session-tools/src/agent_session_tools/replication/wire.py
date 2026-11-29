@@ -199,8 +199,10 @@ class ProcessConnection:
         ):
             raise ReplicaError("Invalid replica response envelope")
         if not reply["ok"]:
+            reason = refusal_reason(reply["result"])
             raise ReplicaError(
                 f"Remote replica refused {operation}; no completion is claimed"
+                + (f": {reason}" if reason else "")
             )
         return reply["result"]
 
@@ -260,6 +262,47 @@ class _Heartbeat:
         self.thread.join()
 
 
+#: Longest refusal reason a server names and a client repeats.
+MAX_REFUSAL_CHARS = 200
+
+
+def refusal(exc):
+    """The content-free reason a server may attach to an ``ok: false`` envelope.
+
+    Only a ``ReplicaError`` qualifies: its messages are fixed literals and counts
+    written for the peer to read, so repeating one names no row, path or body.
+    Any other exception (sqlite, OSError, a bug) stays ``None``, as before, because
+    its text can carry paths and values. The text must be one short printable line.
+    """
+    if not isinstance(exc, ReplicaError):
+        return None
+    text = str(exc)
+    if (
+        not text
+        or len(text) > MAX_REFUSAL_CHARS
+        or not text.isprintable()
+        or not text.isascii()
+    ):
+        return None
+    return {"refused": text}
+
+
+def refusal_reason(result):
+    """The reason a client may repeat from an ``ok: false`` envelope, or ``None``."""
+    if not isinstance(result, dict) or set(result) != {"refused"}:
+        return None
+    text = result["refused"]
+    if (
+        not isinstance(text, str)
+        or not text
+        or len(text) > MAX_REFUSAL_CHARS
+        or not text.isprintable()
+        or not text.isascii()
+    ):
+        return None
+    return text
+
+
 def serve(endpoint, reader, writer, *, timeout=120):
     frames = Frames(reader, writer, timeout=timeout)
     for sequence in range(1, MAX_REQUESTS + 1):
@@ -280,9 +323,11 @@ def serve(endpoint, reader, writer, *, timeout=120):
                 result = endpoint.call(request["operation"], request["arguments"])
                 # Recheck immediately before encoding the result into transport bytes.
                 endpoint.check()
-        except Exception:
+        except Exception as exc:
             with frames.lock:
-                frames.write({"sequence": sequence, "ok": False, "result": None})
+                frames.write(
+                    {"sequence": sequence, "ok": False, "result": refusal(exc)}
+                )
             raise ReplicaError("Replica request refused") from None
         with frames.lock:
             frames.write(

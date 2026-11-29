@@ -240,6 +240,14 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- A refused `session-sync` request now names its reason. When the far side raises a
+  `ReplicaError` (a fixed literal such as "Peer instance changed; managed reconciliation is
+  required" or "Snapshot exceeds transfer limits"), `serve` carries that text in the
+  `ok: false` envelope and the client prints `Remote replica refused <op>; no completion is
+  claimed: <reason>`. Before, the server sent `null`, exited 1 silently and the client
+  discarded its stderr, so a refused bind left no trace on either machine. Any other
+  exception type still yields the bare line: its text may name a path or a value. Old peers
+  send `null` and old clients ignore the field, so mixed versions keep working.
 - A staged `session-sync` transfer may now carry up to 4 GiB of raw content (was 1 GiB). A
   sender with no acknowledged basis for a peer (first exchange, or a peer re-bound after its
   replica identity changed) ships the scope's complete projection in one staged offer, and a
