@@ -132,6 +132,10 @@ class Frames:
                 written = os.write(self.writer, packet[:65536])
             except (BlockingIOError, InterruptedError):
                 continue
+            except BrokenPipeError as exc:
+                raise ConnectionEnded(
+                    "Replica connection ended before a complete response"
+                ) from exc
             if not written:
                 raise ReplicaError("Replica connection could not write a frame")
             packet = packet[written:]
@@ -165,23 +169,34 @@ class ProcessConnection:
         # caller can name and this transport cannot.
         self.handshake_hint: str | None = None
         self._answered = False
+        # The mirror of the server's heartbeat: while this side runs a long
+        # local operation (a pull commits here, an ``unchanged`` digest walks a
+        # 5 GB file) the server sits in ``frames.read`` and would hit its idle
+        # deadline. These frames are written for the whole connection and do
+        # not move this side's own deadline, which still measures the server.
+        self._heartbeat = _Heartbeat(self.frames, refresh=False)
+        self._heartbeat.__enter__()
 
     def call(self, operation, arguments):
         before_send = self.before_send
         self.sequence += 1
         if self.sequence > MAX_REQUESTS:
             raise ReplicaError("Replica request limit exceeded; retry remaining work")
-        self.frames.write(
-            {
-                "protocol": MARKER,
-                "sequence": self.sequence,
-                "operation": operation,
-                "arguments": arguments,
-            },
-            before_write=(lambda: before_send(operation, arguments))
-            if before_send
-            else None,
-        )
+        with self.frames.lock:
+            # The deadline measures the server from the moment it is asked;
+            # time this side spent in a local operation is not its silence.
+            self.frames._progress()
+            self.frames.write(
+                {
+                    "protocol": MARKER,
+                    "sequence": self.sequence,
+                    "operation": operation,
+                    "arguments": arguments,
+                },
+                before_write=(lambda: before_send(operation, arguments))
+                if before_send
+                else None,
+            )
         try:
             reply = self.frames.read()
             while reply == _HEARTBEAT:
@@ -209,6 +224,7 @@ class ProcessConnection:
         return reply["result"]
 
     def close(self):
+        self._heartbeat.__exit__(None, None, None)
         if self.process.stdin:
             self.process.stdin.close()
         try:
@@ -236,8 +252,12 @@ class _Heartbeat:
     is never preceded by a partial heartbeat.
     """
 
-    def __init__(self, frames):
+    def __init__(self, frames, *, refresh=True):
         self.frames = frames
+        #: Whether writing a heartbeat moves this side's own deadline. The
+        #: server's does (it is busy, not waiting); a client's must not, or a
+        #: silent server would never be noticed.
+        self.refresh = refresh
         self.stop = threading.Event()
         self.failed: BaseException | None = None
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -248,7 +268,15 @@ class _Heartbeat:
                 with self.frames.lock:
                     if self.stop.is_set():
                         return
+                    deadline = self.frames.deadline
+                    if not self.refresh:
+                        # Writing is bounded by the same deadline as reading;
+                        # a heartbeat may always be written, and leaves the
+                        # deadline where the server's last frame put it.
+                        self.frames._progress()
                     self.frames.write(_HEARTBEAT)
+                    if not self.refresh:
+                        self.frames.deadline = deadline
             except (
                 BaseException
             ) as exc:  # the client went away; the reply will fail too
@@ -307,11 +335,17 @@ def refusal_reason(result):
 
 def serve(endpoint, reader, writer, *, timeout=120):
     frames = Frames(reader, writer, timeout=timeout)
-    for sequence in range(1, MAX_REQUESTS + 1):
+    sequence = 0
+    while sequence < MAX_REQUESTS:
         try:
             request = frames.read(allow_eof=True)
         except EOFError:
             return
+        if request == _HEARTBEAT:
+            # The client is alive in a long local operation (a pull's commit);
+            # reading it already moved this side's deadline. Not a request.
+            continue
+        sequence += 1
         if (
             not isinstance(request, dict)
             or set(request) != {"protocol", "sequence", "operation", "arguments"}

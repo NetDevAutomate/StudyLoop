@@ -240,6 +240,17 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- A `session-sync` connection no longer dies when this side runs a long local operation. The
+  client now writes a heartbeat frame every 15 s for the life of the connection (the mirror of
+  the server's heartbeat during an operation), the server reads past those frames, and a
+  request resets the client's deadline when it is sent, so only the far side's silence counts
+  against the 120 s idle deadline. Before, a `pull` whose local commit took fifteen minutes
+  ended "Replica connection deadline exceeded" after the commit had succeeded, both sides'
+  deadlines having expired in the silence, and the acknowledgement never reached the sender
+  (`docs/issues/0011`); any local digest walk over two minutes failed the same way. A write to
+  a pipe the far side has closed now raises the connection-ended error instead of a raw
+  `BrokenPipeError`. Both ends must run this release: an older server refuses a client
+  heartbeat as an invalid request.
 - A sealed `session-sync` metadata packet (an offer with its object manifest, an acceptance, a
   receipt, a control batch) and the wire frame that carries it are now bounded at 128 MiB
   (`MAX_METADATA_BYTES`), separate from the 32 MiB snapshot body. An offer names every object a
