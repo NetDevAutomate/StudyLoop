@@ -240,6 +240,12 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- A staged `session-sync` transfer may now carry up to 4 GiB of raw content (was 1 GiB). A
+  sender with no acknowledged basis for a peer (first exchange, or a peer re-bound after its
+  replica identity changed) ships the scope's complete projection in one staged offer, and a
+  `personal` scope of 991 MB (246 MB messages, 745 MB evidence bodies) was refused with
+  "Snapshot exceeds transfer limits" before any row moved. Both ends enforce the bound, so
+  peers must run the same release. Staging is an on-disk store; the bound limits disk, not RAM.
 - The Claude Code, Codex and Kiro export hooks now pass `--lock-timeout` a few seconds under
   their harness's hook timeout (Claude Code 25 s under 30 s, Kiro 8 s under kiro-cli's 10 s
   default, Codex 15 s under 20 s), so an export queued behind another `session-export` gives

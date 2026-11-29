@@ -12,7 +12,13 @@ import sqlite3
 from ..context.store import _json
 from .policy import ReplicaError
 
-MAX_STAGED_BYTES = 1024 * 1024 * 1024
+# A staged transfer carries one scope's complete projection when the sender has no
+# acknowledged basis for the peer (first exchange, or a peer re-bound after its
+# replica identity changed). The ``personal`` scope on the first machine to need
+# that was 991 MB raw on 2026-11-29 (246 MB of messages, 745 MB of evidence
+# bodies), so the former 1 GiB bound refused the recovery sync outright. Staging
+# lives in a disposable on-disk store, not in memory; 4 GiB bounds disk, not RAM.
+MAX_STAGED_BYTES = 4 * 1024 * 1024 * 1024
 MAX_STAGED_ROWS = 1_000_000
 MAX_RAW_ROW_BYTES = 8 * 1024 * 1024
 MAX_ENCODED_ROW_BYTES = 32 * 1024 * 1024
