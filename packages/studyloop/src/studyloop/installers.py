@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -16,6 +17,8 @@ from studyloop.settings import generate_default_config, get_config_path, load_se
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+
+logger = logging.getLogger(__name__)
 
 
 class InstallError(RuntimeError):
@@ -127,14 +130,18 @@ _TOOL_LINKS: dict[str, tuple[LinkSpec, ...]] = {
             str(_HOME / ".config/opencode/plugins/studyloop-session-export.js"),
         ),
     ),
-    # Codex and Grok Build get no persona link. Both read AGENTS.md from the
-    # session directory the launcher writes it into (adapters/codex.py,
-    # adapters/grok.py); the repo-root AGENTS.md is the contributor file, and
-    # an installer must never create or unlink a git-tracked path (council
-    # pass 3, D1). install_agent_definitions still wires their hooks, mandates
-    # and MCP servers.
+    # Codex, Grok Build and Antigravity CLI get no persona link. All three
+    # read AGENTS.md from the session directory the launcher writes it into
+    # (adapters/codex.py, adapters/grok.py, adapters/antigravity.py); the
+    # repo-root AGENTS.md is the contributor file, and an installer must
+    # never create or unlink a git-tracked path (council pass 3, D1).
+    # install_agent_definitions still wires their hooks, mandates and MCP
+    # servers -- Antigravity CLI has no hooks surface and no steering
+    # mandate slot (no _HARNESS_EXPORT entry), only MCP (register_mcp_servers
+    # skips both gracefully via their respective `.get()`/membership checks).
     "codex": (),
     "grok": (),
+    "antigravity": (),
     "pi": (
         LinkSpec("agents/pi/AGENTS.md", str(_HOME / ".pi/agent/AGENTS.md")),
         LinkSpec(
@@ -356,15 +363,16 @@ _MCP_SERVERS: dict[str, dict[str, object]] = {
 #: globally. pi is deliberately absent -- its README states "No MCP" by
 #: design (build CLI tools with skills, or an extension), so pi stays
 #: CLI-fallback-only (session-query / session-context / mastery graph).
-_MCP_HARNESSES = ("claude", "kiro", "codex", "opencode", "grok")
+_MCP_HARNESSES = ("claude", "kiro", "codex", "opencode", "grok", "antigravity")
 
 
 def _mcp_config_path(tool: str) -> Path:
     """The config file a harness's MCP registration lives in.
 
-    Grok Build is deliberately absent: it has no repo-owned config file to
-    merge bytes into -- registration goes through its own CLI
-    (:func:`register_grok_mcp_servers`) instead.
+    Grok Build and Antigravity CLI are deliberately absent: neither has a
+    repo-owned config file StudyLoop should merge bytes into -- both
+    register through their own CLI instead
+    (:func:`register_grok_mcp_servers`, :func:`register_antigravity_mcp_servers`).
     """
     paths = {
         "claude": _HOME / ".claude.json",
@@ -1238,6 +1246,267 @@ def _grok_registration_status() -> bool:
     return _grok_registration_detail()[0]
 
 
+# ---------------------------------------------------------------------------
+# Antigravity CLI MCP registration, via its own CLI (judge.md Q4/C)
+# ---------------------------------------------------------------------------
+#
+# Same shape as the Grok pair above (own-CLI registration, never raises), but
+# `agy` gets extra hardening the Grok pair never needed: `agy mcp list` has no
+# machine-readable form at all (confirmed live, v1.5.25 -- only `-h`/`--help`),
+# so ownership here is decided by reading agy's own global mcp_config.json
+# directly, the same file `agy mcp add/remove` write, rather than parsing
+# `agy mcp list`'s plain-text table. That table's populated-list format is
+# unverified (no probe ever registered a real entry to observe it -- judge.md
+# Q7 risk #1, "MCP was never live-tested"); this is the honestly-documented
+# limit of ownership recognition here, not a gap papered over with a guess.
+
+
+def _antigravity_oauth_token_path() -> Path:
+    """Existence-check-only path for Antigravity CLI's OAuth token.
+
+    Never opened or read -- only its presence/absence is used, to skip MCP
+    registration before it can run into `agy`'s documented ~60s not-logged-in
+    block (judge.md Q4 hardening; single-report confidence, §G.4). Resolved
+    through ``Path.home()`` rather than the module-level ``_HOME`` so a test
+    can monkeypatch it independently of the wider install-surface isolation
+    helper (the same ``monkeypatch.setattr(Path, "home", classmethod(...))``
+    pattern already used for adapter tests).
+    """
+    return Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+
+
+def _antigravity_mcp_config_path() -> Path:
+    """Antigravity CLI's own global MCP registry file.
+
+    Shared across the Gemini-CLI family under ``~/.gemini/config/`` -- NOT
+    ``~/.gemini/antigravity-cli/``, which only holds CLI session state
+    (``brain/``), the OAuth token, and ``settings.json``. Confirmed shape
+    (agy-persona-launch.md §(d), live, v1.5.25): ``{"mcpServers":
+    {"<name>": {"command": ..., "args": [...], ...}}}``, written and read
+    exclusively through ``agy mcp add/remove/list``; no project-level or
+    ``.agents/``-relative MCP file is auto-discovered (same report, tried and
+    rejected).
+    """
+    return _HOME / ".gemini" / "config" / "mcp_config.json"
+
+
+def _antigravity_registered_servers() -> dict[str, object] | None:
+    """Parse the ``mcpServers`` map from agy's global MCP config, or ``None``.
+
+    Read-only, never raises. A missing file, unreadable/invalid JSON, or a
+    non-dict ``mcpServers`` container all degrade to ``None`` -- "nothing
+    known registered" -- the same posture :func:`_grok_legacy_registered_names`
+    takes toward its own file.
+    """
+    import json
+
+    try:
+        data = json.loads(_antigravity_mcp_config_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    return servers if isinstance(servers, dict) else None
+
+
+def _antigravity_owned_entry(name: str, servers: dict[str, object] | None) -> bool:
+    """True when ``name`` is already registered there with StudyLoop's own command.
+
+    ``False`` covers both "absent" and "a foreign entry under this name" --
+    callers that need to tell those apart check ``servers.get(name)`` directly
+    (see :func:`register_antigravity_mcp_servers`, which must not overwrite a
+    foreign entry, vs. simply adding an absent one). Deliberately compares
+    ``command`` only, not ``args`` -- this answers "is it safe to touch this
+    entry at all" (removal, re-add), not "is it exactly up to date"; see
+    :func:`_antigravity_entry_up_to_date` for the latter.
+    """
+    if servers is None:
+        return False
+    current = servers.get(name)
+    config = _MCP_SERVERS.get(name)
+    if not isinstance(current, dict) or config is None:
+        return False
+    return current.get("command") == config["command"]
+
+
+def _antigravity_entry_up_to_date(name: str, servers: dict[str, object] | None) -> bool:
+    """True when ``name`` is registered with StudyLoop's own command AND args.
+
+    Unlike :func:`_antigravity_owned_entry` (``command`` only -- "ours, safe
+    to touch"), this also compares ``args`` so a future release that changes
+    a server's args is detected as stale and re-applied, instead of a
+    command-string match alone being treated as "already correct" forever.
+    Used by both the register loop (to decide whether to re-run ``agy mcp
+    add``) and :func:`_antigravity_registration_status` (so doctor reports
+    staleness honestly rather than a false "pass").
+    """
+    if not _antigravity_owned_entry(name, servers):
+        return False
+    current = servers.get(name) if servers else None
+    config = _MCP_SERVERS.get(name)
+    if not isinstance(current, dict) or config is None:
+        return False
+    return list(current.get("args") or []) == _mcp_server_args(config)
+
+
+def register_antigravity_mcp_servers() -> int:
+    """Register both StudyLoop MCP servers with Antigravity CLI's own CLI.
+
+    Mirrors :func:`register_grok_mcp_servers`'s shape (own-CLI registration,
+    never raises, returns a changed count), with the hardening judge.md Q4
+    requires specifically for `agy`:
+
+    - Every subprocess call carries a ``timeout=`` -- unlike
+      :func:`register_grok_mcp_servers`, which has none today. `agy`'s
+      documented ~60s not-logged-in block makes an unbounded call a real risk
+      no other MCP-registering harness shares.
+    - Registration is skipped entirely, with no subprocess call made at all,
+      when `agy` is not on PATH or when
+      :func:`_antigravity_oauth_token_path` does not exist -- an
+      unauthenticated `agy` must never be able to stall the whole
+      ``studyloop install agents`` run waiting on that block. Both skips log a
+      clear, specific reason (never silent).
+    - Idempotent, strictly: a name already registered with StudyLoop's own
+      command is left alone (no repeat subprocess call at all on a second
+      run); a same-name entry this installer did not create (a different
+      ``command``) is left alone too, never overwritten. This is stricter
+      than :func:`register_grok_mcp_servers`, which always re-runs
+      ``grok mcp add`` for every name not covered by its legacy file.
+
+    Ownership is decided by reading agy's own ``mcp_config.json`` directly
+    (:func:`_antigravity_registered_servers`) -- see the module note above
+    for why `agy mcp list` text is not parsed instead.
+    """
+    binary = shutil.which("agy")
+    if binary is None:
+        logger.info("antigravity MCP registration skipped: agy is not on PATH")
+        return 0
+    if not _antigravity_oauth_token_path().exists():
+        logger.info(
+            "antigravity MCP registration skipped: agy is not logged in "
+            "(no antigravity-oauth-token file)"
+        )
+        return 0
+    servers = _antigravity_registered_servers()
+    changed = 0
+    for name, config in _MCP_SERVERS.items():
+        current = servers.get(name) if servers else None
+        if current is not None:
+            if _antigravity_entry_up_to_date(name, servers):
+                continue  # already exactly ours: idempotent no-op
+            if not _antigravity_owned_entry(name, servers):
+                continue  # a foreign entry under this name: never overwritten
+            # Ours, but `args` has drifted from what this release expects
+            # (e.g. a new required flag): fall through and re-run `mcp add`
+            # so the stale registration is detected and re-applied, rather
+            # than a command-string match alone being treated as correct
+            # forever.
+        cmd = [
+            binary,
+            "mcp",
+            "add",
+            name,
+            str(config["command"]),
+            *(str(arg) for arg in _mcp_server_args(config)),
+        ]
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.warning("antigravity MCP registration for %s failed: %s", name, exc)
+            continue
+        if result.returncode == 0:
+            changed += 1
+        else:
+            logger.warning(
+                "antigravity MCP registration for %s exited %s: %s",
+                name,
+                result.returncode,
+                result.stderr.strip(),
+            )
+    return changed
+
+
+def unregister_antigravity_mcp_servers() -> int:
+    """Remove StudyLoop's own Antigravity CLI MCP servers via ``agy mcp remove``.
+
+    Returns 0 (never raises) when `agy` is not on PATH, or when
+    :func:`_antigravity_oauth_token_path` does not exist -- the same
+    not-logged-in skip :func:`register_antigravity_mcp_servers` applies on
+    the way in, so ``studyloop install agents --uninstall`` on an
+    unauthenticated machine cannot be made to wait out a bounded
+    ``timeout=10`` per registered name (up to 20s for both) against `agy`'s
+    documented not-logged-in block. Only removes a name whose registered
+    ``command`` matches StudyLoop's own -- a name that is absent, or
+    registered under a foreign ``command``, is left alone. Every subprocess
+    call carries a ``timeout=``.
+    """
+    binary = shutil.which("agy")
+    if binary is None:
+        return 0
+    if not _antigravity_oauth_token_path().exists():
+        logger.info(
+            "antigravity MCP unregistration skipped: agy is not logged in "
+            "(no antigravity-oauth-token file)"
+        )
+        return 0
+    servers = _antigravity_registered_servers()
+    changed = 0
+    for name in _MCP_SERVERS:
+        if not _antigravity_owned_entry(name, servers):
+            continue
+        try:
+            result = subprocess.run(
+                [binary, "mcp", "remove", name],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.warning("antigravity MCP removal for %s failed: %s", name, exc)
+            continue
+        if result.returncode == 0:
+            changed += 1
+        else:
+            logger.warning(
+                "antigravity MCP removal for %s exited %s: %s",
+                name,
+                result.returncode,
+                result.stderr.strip(),
+            )
+    return changed
+
+
+def _antigravity_registration_status() -> bool:
+    """True when both StudyLoop MCP servers are registered with Antigravity CLI.
+
+    Read-only: parses agy's own global ``mcp_config.json`` directly
+    (:func:`_antigravity_registered_servers`) rather than shelling out --
+    `agy mcp list` has no machine-readable form, and a status check (e.g. the
+    doctor's per-harness MCP row) should never risk `agy`'s documented
+    not-logged-in block merely to report state.
+    """
+    servers = _antigravity_registered_servers()
+    if servers is None:
+        return False
+    return all(_antigravity_entry_up_to_date(name, servers) for name in _MCP_SERVERS)
+
+
+def _antigravity_not_logged_in() -> bool:
+    """True when `agy` is on PATH but not signed in (no oauth-token file).
+
+    Both :func:`register_antigravity_mcp_servers` and
+    :func:`unregister_antigravity_mcp_servers` skip entirely in this state,
+    logging a reason via ``logger.info`` -- but nothing in this codebase
+    configures a logging handler, so that reason never reaches a user who
+    only sees ``studyloop install agents``/``studyloop doctor`` output. Used
+    by doctor's ``check_mcp_registration`` to report "not logged in"
+    (actionable: sign into agy) as a state distinct from "genuinely not
+    registered" (actionable: re-run `studyloop install agents`, which would
+    otherwise just skip again for the same, invisible reason).
+    """
+    return shutil.which("agy") is not None and not _antigravity_oauth_token_path().exists()
+
+
 def register_mcp_servers(
     tools: list[str] | None = None, *, uninstall: bool = False
 ) -> dict[str, int]:
@@ -1260,6 +1529,8 @@ def register_mcp_servers(
             changed[tool] = _merge_opencode_mcp_config(_mcp_config_path(tool))
         elif tool == "grok":
             changed[tool] = register_grok_mcp_servers()
+        elif tool == "antigravity":
+            changed[tool] = register_antigravity_mcp_servers()
         else:
             changed[tool] = _merge_json_mcp_config(_mcp_config_path(tool))
     return changed
@@ -1273,7 +1544,8 @@ def unregister_mcp_servers(tools: list[str]) -> dict[str, int]:
     merge already claims them by overwriting a same-named entry -- and removes
     only those; every other server and every other byte of the file stays
     (Claude/Kiro/OpenCode JSON and Codex TOML are edited byte-preserving).
-    Grok Build goes through its own CLI. Returns per-tool removal counts.
+    Grok Build and Antigravity CLI each go through their own CLI. Returns
+    per-tool removal counts.
     """
     changed: dict[str, int] = {}
     for tool in tools:
@@ -1289,6 +1561,8 @@ def unregister_mcp_servers(tools: list[str]) -> dict[str, int]:
             changed[tool] = _remove_codex_mcp_config(_mcp_config_path("codex"))
         elif tool == "grok":
             changed[tool] = unregister_grok_mcp_servers()
+        elif tool == "antigravity":
+            changed[tool] = unregister_antigravity_mcp_servers()
         else:
             raise InstallError(f"MCP unregistration is not supported for tool: {tool}")
     return changed
@@ -1332,6 +1606,9 @@ def mcp_registration_status(tools: list[str] | None = None) -> dict[str, bool]:
     for tool in selected:
         if tool == "grok":
             status[tool] = _grok_registration_status()
+            continue
+        if tool == "antigravity":
+            status[tool] = _antigravity_registration_status()
             continue
         path = _mcp_config_path(tool)
         try:
@@ -2331,6 +2608,8 @@ def detect_available_agent_tools() -> list[str]:
         available.append("pi")
     if shutil.which("grok") or _grok_home().is_dir():
         available.append("grok")
+    if shutil.which("agy"):
+        available.append("antigravity")
     return available
 
 
@@ -2507,7 +2786,8 @@ def install_agent_definitions(
     if not selected:
         raise InstallError(
             "No supported AI tools detected. "
-            "Install Kiro CLI, Codex, Claude Code, OpenCode, pi, or Grok Build first."
+            "Install Kiro CLI, Codex, Claude Code, OpenCode, pi, Grok Build, "
+            "or Antigravity CLI first."
         )
 
     invalid = [tool for tool in selected if tool not in _AGENT_CHOICES]
@@ -2607,9 +2887,11 @@ __all__ = [
     "install_export_sweep",
     "install_workspace_tools",
     "mcp_registration_status",
+    "register_antigravity_mcp_servers",
     "register_grok_mcp_servers",
     "register_mcp_servers",
     "require_repo_root",
+    "unregister_antigravity_mcp_servers",
     "unregister_grok_mcp_servers",
     "unregister_mcp_servers",
 ]

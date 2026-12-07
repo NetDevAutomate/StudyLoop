@@ -698,3 +698,10 @@ docs/audhd-learning-loop-implementation.md
 
 # Superpower plugin
 .superpowers/
+
+# Antigravity exporter test fixtures legitimately contain a directory
+# literally named `logs` (mirroring the real `.system_generated/logs/`
+# layout `agy` writes). The bare `logs` pattern above (Node template) would
+# otherwise silently drop these from every `git add`/commit.
+!packages/agent-session-tools/tests/fixtures/antigravity/**/logs
+!packages/agent-session-tools/tests/fixtures/antigravity/**/logs/*

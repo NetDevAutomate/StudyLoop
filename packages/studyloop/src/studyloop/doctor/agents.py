@@ -37,6 +37,10 @@ TOOL_AGENTS: dict[str, tuple[str, str]] = {
     "pi": ("pi", "~/.pi/agent/AGENTS.md"),
     "opencode": ("opencode", "~/.config/opencode/agents/study-mentor.md"),
     "grok": ("grok", ""),
+    # Antigravity CLI has no installed definition file either: the launcher
+    # writes the persona as AGENTS.md into each session directory
+    # (adapters/antigravity.py), same as Codex and Grok Build above.
+    "antigravity": ("agy", ""),
 }
 
 #: Harnesses whose persona is delivered per session by the launcher rather than
@@ -346,7 +350,10 @@ def check_agent_definitions() -> list[CheckResult]:
                 "no_ai_tools",
                 "info",
                 "No AI coding tools detected",
-                fix_note="Install Kiro CLI, Codex, Claude Code, OpenCode, pi, or Grok Build",
+                fix_note=(
+                    "Install Kiro CLI, Codex, Claude Code, OpenCode, pi, Grok Build, "
+                    "or Antigravity CLI"
+                ),
             )
         ]
 
@@ -477,7 +484,11 @@ def check_mcp_registration() -> list[CheckResult]:
     ``config.toml`` ``grok mcp add`` writes -- since the two are read from
     different sources and only one of them is StudyLoop-owned.
     """
-    from studyloop.installers import _MCP_HARNESSES, _grok_registration_detail
+    from studyloop.installers import (
+        _MCP_HARNESSES,
+        _antigravity_not_logged_in,
+        _grok_registration_detail,
+    )
     from studyloop.installers import mcp_registration_status as _status
 
     non_grok = [tool for tool in _MCP_HARNESSES if tool != "grok"]
@@ -485,6 +496,7 @@ def check_mcp_registration() -> list[CheckResult]:
 
     results: list[CheckResult] = []
     for tool in _MCP_HARNESSES:
+        fix_command = "studyloop install agents"
         if tool == "grok":
             registered, source = _grok_registration_detail()
             message = (
@@ -492,6 +504,14 @@ def check_mcp_registration() -> list[CheckResult]:
                 if registered and source
                 else "grok MCP registration is missing or incomplete"
             )
+        elif tool == "antigravity" and not status[tool] and _antigravity_not_logged_in():
+            registered = False
+            message = (
+                "antigravity MCP registration skipped: agy is installed but "
+                "not logged in -- sign into agy, then re-run `studyloop "
+                "install agents`"
+            )
+            fix_command = None
         else:
             registered = status[tool]
             message = (
@@ -505,7 +525,7 @@ def check_mcp_registration() -> list[CheckResult]:
                 f"mcp_{tool}",
                 "pass" if registered else "warn",
                 message,
-                fix_command=None if registered else "studyloop install agents",
+                fix_command=None if registered else fix_command,
             )
         )
     return results

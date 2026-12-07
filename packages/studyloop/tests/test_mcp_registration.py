@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -56,6 +57,64 @@ def _fake_grok_bin_dir(tmp_path: Path, script: str) -> Path:
     grok.write_text(script, encoding="utf-8")
     grok.chmod(0o755)
     return bin_dir
+
+
+def _add_fake_binary(bin_dir: Path, name: str, script: str) -> Path:
+    """Add another executable fake binary to an existing fake-bin directory.
+
+    The same no-real-CLI rule as :func:`_fake_grok_bin_dir`, for a second
+    binary (``agy``) that must coexist on PATH alongside ``grok``.
+    """
+    path = bin_dir / name
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _isolate_antigravity_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    """Point both ``installers._HOME`` and ``Path.home()`` at an isolated home.
+
+    :func:`installers._antigravity_oauth_token_path` deliberately resolves
+    through ``Path.home()`` rather than the module-level ``_HOME`` (judge.md
+    Q4 hardening note), so a test touching that path must patch both -- the
+    developer's own real machine has `agy` installed and logged in, and
+    patching only ``installers._HOME`` would silently read that real token.
+    """
+    monkeypatch.setattr(installers, "_HOME", home)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+
+
+def _mark_antigravity_logged_in(home: Path) -> Path:
+    """Create the oauth-token existence marker :func:`register_antigravity_mcp_servers` checks.
+
+    Never read by production code -- content is irrelevant, only existence.
+    """
+    token = home / ".gemini/antigravity-cli/antigravity-oauth-token"
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text("fixture-only, never read", encoding="utf-8")
+    return token
+
+
+def _write_antigravity_mcp_config(home: Path, servers: dict[str, dict[str, object]]) -> Path:
+    """Write agy's own global MCP registry file directly.
+
+    The fake ``agy`` binary used elsewhere in this module is a stub that
+    never touches disk (unlike the real CLI, which would write exactly this
+    file on a successful ``mcp add``) -- tests that need registration to
+    already be "visible" seed this file directly instead of trusting a fake
+    binary to simulate a real one's side effect.
+    """
+    path = home / ".gemini/config/mcp_config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    return path
+
+
+_AGY_ADD_SCRIPT = '#!/bin/sh\nif [ "$1 $2" = "mcp add" ]; then exit 0; fi\nexit 1\n'
+_AGY_BOTH_SERVERS_REGISTERED = {
+    "session-db": {"command": "session-db-mcp", "args": []},
+    "studyloop": {"command": "studyloop-mcp", "args": []},
+}
 
 
 def _write_unrelated_configs(home: Path) -> dict[Path, str]:
@@ -150,9 +209,12 @@ def test_doctor_reports_each_harness_mcp_registration_without_mutating(
         "fi\n"
         "exit 1\n",
     )
+    _add_fake_binary(bin_dir, "agy", _AGY_ADD_SCRIPT)
+    _mark_antigravity_logged_in(home)
+    _write_antigravity_mcp_config(home, _AGY_BOTH_SERVERS_REGISTERED)
     monkeypatch.setenv("PATH", str(bin_dir))
     installers.install_agent_definitions(
-        _repo_root(), tools=["claude", "kiro", "codex", "opencode", "grok"]
+        _repo_root(), tools=["claude", "kiro", "codex", "opencode", "grok", "antigravity"]
     )
     before = {
         path: path.read_bytes()
@@ -172,6 +234,7 @@ def test_doctor_reports_each_harness_mcp_registration_without_mutating(
         ("mcp_codex", "pass"),
         ("mcp_opencode", "pass"),
         ("mcp_grok", "pass"),
+        ("mcp_antigravity", "pass"),
     ]
     assert {path: path.read_bytes() for path in before} == before
 
@@ -615,6 +678,435 @@ def test_grok_add_list_remove_lifecycle_with_real_binary(tmp_path: Path) -> None
             [binary, "mcp", "remove", name], env=env, capture_output=True, text=True
         )
         assert removed.returncode == 0, removed.stderr
+
+
+# ---------------------------------------------------------------------------
+# Antigravity CLI registration via its own CLI (P3, judge.md Q4)
+# ---------------------------------------------------------------------------
+#
+# Unlike the Grok lane above, these stub `shutil.which`/`subprocess.run`
+# directly instead of writing real fake-binary scripts on PATH: the required
+# cases (a timeout, a non-zero exit) are awkward and slow to reproduce with a
+# real subprocess, and the hardening under test -- every call carries a
+# timeout=, no call at all is made when skipping -- is itself about what
+# arguments reach `subprocess.run`, which a recording stub asserts directly.
+
+
+class _RecordingAgyRun:
+    """Fake ``subprocess.run`` for ``agy mcp add|remove`` calls.
+
+    ``outcomes`` maps a server name to ``"ok"``, ``"nonzero"`` or
+    ``"timeout"``; a name absent from ``outcomes`` defaults to ``"ok"``.
+    Records every call's argv and ``timeout=`` kwarg so tests can assert both
+    which names were (and were not) touched, and that none went unbounded.
+    """
+
+    def __init__(self, outcomes: dict[str, str] | None = None) -> None:
+        self.outcomes = outcomes or {}
+        self.calls: list[list[str]] = []
+        self.timeouts: list[object] = []
+
+    def __call__(self, cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append(list(cmd))
+        timeout = kwargs.get("timeout")
+        self.timeouts.append(timeout)
+        name = cmd[3]
+        outcome = self.outcomes.get(name, "ok")
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(
+                cmd=cmd, timeout=timeout if isinstance(timeout, (int, float)) else 0
+            )
+        returncode = 0 if outcome == "ok" else 1
+        return subprocess.CompletedProcess(
+            cmd, returncode, stdout="", stderr="" if returncode == 0 else "boom"
+        )
+
+
+def _stub_agy(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    present: bool,
+    run: _RecordingAgyRun,
+) -> None:
+    def _which(name: str) -> str | None:
+        return "/usr/bin/agy" if present and name == "agy" else None
+
+    monkeypatch.setattr(installers.shutil, "which", _which)
+    monkeypatch.setattr(installers.subprocess, "run", run)
+
+
+#: `agy mcp add <name> <command> [args...]` -- confirmed live (v1.5.25,
+#: `agy mcp add --help`): no `--scope`/`--transport` flags, unlike `grok`.
+#: Binary path matches what :func:`_stub_agy` returns from `shutil.which`.
+_AGY_SESSION_DB_ADD = ["/usr/bin/agy", "mcp", "add", "session-db", "session-db-mcp"]
+_AGY_STUDYLOOP_ADD = ["/usr/bin/agy", "mcp", "add", "studyloop", "studyloop-mcp"]
+
+
+#: One row per required case (judge.md Q4 / task brief): binary missing, not
+#: logged in, clean add, already present, foreign same-name entry, timeout,
+#: non-zero exit.
+_REGISTER_CASES: tuple[
+    tuple[str, bool, bool, dict[str, dict[str, object]] | None, dict[str, str], int, list[str]], ...
+] = (
+    ("binary_missing", False, True, None, {}, 0, []),
+    ("not_logged_in", True, False, None, {}, 0, []),
+    ("clean_add", True, True, None, {}, 2, ["session-db", "studyloop"]),
+    ("already_present", True, True, _AGY_BOTH_SERVERS_REGISTERED, {}, 0, []),
+    (
+        "foreign_same_name_entry",
+        True,
+        True,
+        {"session-db": {"command": "someone-elses-server", "args": []}},
+        {},
+        1,
+        ["studyloop"],
+    ),
+    (
+        # A future release changes a server's `args`; a machine that
+        # registered under the OLD args must have the stale registration
+        # detected and re-applied, not treated as already-correct forever
+        # just because the `command` string still matches.
+        "stale_args_are_reregistered",
+        True,
+        True,
+        {
+            "session-db": {"command": "session-db-mcp", "args": ["--stale-flag"]},
+            "studyloop": {"command": "studyloop-mcp", "args": []},
+        },
+        {},
+        1,
+        ["session-db"],
+    ),
+    (
+        "timeout",
+        True,
+        True,
+        None,
+        {"session-db": "timeout", "studyloop": "timeout"},
+        0,
+        ["session-db", "studyloop"],
+    ),
+    (
+        "non_zero_exit",
+        True,
+        True,
+        None,
+        {"session-db": "nonzero", "studyloop": "nonzero"},
+        0,
+        ["session-db", "studyloop"],
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    (
+        "case_id",
+        "agy_present",
+        "logged_in",
+        "existing_servers",
+        "outcomes",
+        "expected_changed",
+        "expected_call_names",
+    ),
+    _REGISTER_CASES,
+    ids=[case[0] for case in _REGISTER_CASES],
+)
+def test_register_antigravity_mcp_servers_table(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case_id: str,
+    agy_present: bool,
+    logged_in: bool,
+    existing_servers: dict[str, dict[str, object]] | None,
+    outcomes: dict[str, str],
+    expected_changed: int,
+    expected_call_names: list[str],
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    _isolate_antigravity_home(monkeypatch, home)
+    if logged_in:
+        _mark_antigravity_logged_in(home)
+    if existing_servers is not None:
+        _write_antigravity_mcp_config(home, existing_servers)
+    run = _RecordingAgyRun(outcomes)
+    _stub_agy(monkeypatch, present=agy_present, run=run)
+
+    changed = installers.register_antigravity_mcp_servers()
+
+    assert changed == expected_changed, case_id
+    called_names = [call[3] for call in run.calls]
+    assert called_names == expected_call_names, case_id
+    # Hardening (judge.md Q4): every subprocess call this function makes
+    # carries an explicit timeout, never an unbounded wait.
+    assert all(t is not None for t in run.timeouts), case_id
+
+
+def test_register_antigravity_mcp_servers_add_argv_has_no_grok_style_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`agy mcp add` takes no `--scope`/`--transport` -- confirmed live (v1.5.25);
+
+    passing Grok's flags to `agy` would be a silent, wrong-CLI-shape bug.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    _isolate_antigravity_home(monkeypatch, home)
+    _mark_antigravity_logged_in(home)
+    run = _RecordingAgyRun()
+    _stub_agy(monkeypatch, present=True, run=run)
+
+    assert installers.register_antigravity_mcp_servers() == 2
+
+    assert run.calls == [_AGY_SESSION_DB_ADD, _AGY_STUDYLOOP_ADD]
+
+
+def test_register_antigravity_mcp_servers_is_idempotent_on_a_second_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stricter than Grok's own register function: a second run makes NO
+
+    subprocess call at all for a name already correctly registered, rather
+    than re-running `mcp add` unconditionally every time.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    _isolate_antigravity_home(monkeypatch, home)
+    _mark_antigravity_logged_in(home)
+    run = _RecordingAgyRun()
+    _stub_agy(monkeypatch, present=True, run=run)
+    assert installers.register_antigravity_mcp_servers() == 2
+    _write_antigravity_mcp_config(home, _AGY_BOTH_SERVERS_REGISTERED)
+    run.calls.clear()
+
+    assert installers.register_antigravity_mcp_servers() == 0
+    assert run.calls == []
+
+
+#: One row per required case: binary missing, not logged in, unregister when
+#: nothing is registered, clean remove, a foreign same-name entry left
+#: untouched, timeout, non-zero exit.
+_UNREGISTER_CASES: tuple[
+    tuple[str, bool, bool, dict[str, dict[str, object]] | None, dict[str, str], int, list[str]],
+    ...,
+] = (
+    ("binary_missing", False, True, _AGY_BOTH_SERVERS_REGISTERED, {}, 0, []),
+    # Mirrors register's own hardening: an unauthenticated `agy` must never
+    # be able to stall `--uninstall` waiting out its not-logged-in block --
+    # not even the bounded `timeout=10` per call that was still happening
+    # for every registered name before this was fixed.
+    ("not_logged_in", True, False, _AGY_BOTH_SERVERS_REGISTERED, {}, 0, []),
+    ("nothing_registered", True, True, None, {}, 0, []),
+    (
+        "clean_remove",
+        True,
+        True,
+        _AGY_BOTH_SERVERS_REGISTERED,
+        {},
+        2,
+        ["session-db", "studyloop"],
+    ),
+    (
+        "foreign_same_name_entry_untouched",
+        True,
+        True,
+        {
+            "session-db": {"command": "someone-elses-server", "args": []},
+            "studyloop": {"command": "studyloop-mcp", "args": []},
+        },
+        {},
+        1,
+        ["studyloop"],
+    ),
+    (
+        "timeout",
+        True,
+        True,
+        _AGY_BOTH_SERVERS_REGISTERED,
+        {"session-db": "timeout", "studyloop": "timeout"},
+        0,
+        ["session-db", "studyloop"],
+    ),
+    (
+        "non_zero_exit",
+        True,
+        True,
+        _AGY_BOTH_SERVERS_REGISTERED,
+        {"session-db": "nonzero", "studyloop": "nonzero"},
+        0,
+        ["session-db", "studyloop"],
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    (
+        "case_id",
+        "agy_present",
+        "logged_in",
+        "existing_servers",
+        "outcomes",
+        "expected_changed",
+        "expected_call_names",
+    ),
+    _UNREGISTER_CASES,
+    ids=[case[0] for case in _UNREGISTER_CASES],
+)
+def test_unregister_antigravity_mcp_servers_table(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case_id: str,
+    agy_present: bool,
+    logged_in: bool,
+    existing_servers: dict[str, dict[str, object]] | None,
+    outcomes: dict[str, str],
+    expected_changed: int,
+    expected_call_names: list[str],
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    _isolate_antigravity_home(monkeypatch, home)
+    if logged_in:
+        _mark_antigravity_logged_in(home)
+    if existing_servers is not None:
+        _write_antigravity_mcp_config(home, existing_servers)
+    run = _RecordingAgyRun(outcomes)
+    _stub_agy(monkeypatch, present=agy_present, run=run)
+
+    changed = installers.unregister_antigravity_mcp_servers()
+
+    assert changed == expected_changed, case_id
+    called_names = [call[3] for call in run.calls]
+    assert called_names == expected_call_names, case_id
+    assert all(t is not None for t in run.timeouts), case_id
+
+
+def test_antigravity_registration_status_is_read_only_never_shells_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The doctor's status check must never risk agy's not-logged-in block --
+
+    confirmed here by making any ``subprocess.run`` call fail the test.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(installers, "_HOME", home)
+
+    def _forbidden_run(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("status check must not shell out to agy")
+
+    monkeypatch.setattr(installers.subprocess, "run", _forbidden_run)
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: "/usr/bin/agy")
+
+    assert installers.mcp_registration_status(["antigravity"]) == {"antigravity": False}
+    _write_antigravity_mcp_config(home, _AGY_BOTH_SERVERS_REGISTERED)
+    assert installers.mcp_registration_status(["antigravity"]) == {"antigravity": True}
+
+
+def test_doctor_names_not_logged_in_as_a_distinct_antigravity_mcp_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`agy` on PATH but not signed in must read differently from "genuinely
+
+    not registered" -- the generic message's own fix_command
+    (`studyloop install agents`) would just no-op again for the same reason
+    (installers.py's own not-logged-in skip), so the user needs to be told
+    to log into agy first, not to re-run the same command."""
+    home = tmp_path / "home"
+    home.mkdir()
+    _isolate_antigravity_home(monkeypatch, home)
+    monkeypatch.setattr(
+        installers.shutil, "which", lambda name: "/usr/bin/agy" if name == "agy" else None
+    )
+    # No oauth token file: agy is installed but not logged in.
+
+    results = {r.name: r for r in doctor_agents.check_mcp_registration()}
+
+    row = results["mcp_antigravity"]
+    assert row.status == "warn"
+    assert "not logged in" in row.message.lower()
+    assert row.fix_command != "studyloop install agents"
+
+
+def test_antigravity_registration_status_is_false_when_args_are_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stale `args` value (the `command` string still matches) must not be
+
+    reported as fully registered -- the doctor's whole job here is to tell
+    the user the TRUE MCP state, not a false "pass" for a registration a
+    future release has since outgrown."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(installers, "_HOME", home)
+    monkeypatch.setattr(installers.shutil, "which", lambda _name: "/usr/bin/agy")
+    _write_antigravity_mcp_config(
+        home,
+        {
+            "session-db": {"command": "session-db-mcp", "args": ["--stale-flag"]},
+            "studyloop": {"command": "studyloop-mcp", "args": []},
+        },
+    )
+
+    assert installers.mcp_registration_status(["antigravity"]) == {"antigravity": False}
+
+
+def test_antigravity_mcp_config_path_is_the_shared_gemini_config_not_the_cli_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`~/.gemini/config/mcp_config.json`, NOT `~/.gemini/antigravity-cli/...` --
+
+    the latter only holds CLI session state, the OAuth token, and
+    settings.json (agy-persona-launch.md §(d))."""
+    home = tmp_path / "home"
+    monkeypatch.setattr(installers, "_HOME", home)
+
+    assert installers._antigravity_mcp_config_path() == home / ".gemini/config/mcp_config.json"
+
+
+def test_antigravity_oauth_token_path_resolves_through_path_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolved through ``Path.home()``, independently of ``installers._HOME``,
+
+    per judge.md Q4's hardening note -- confirmed here by patching only
+    ``Path.home`` and leaving ``installers._HOME`` at its default."""
+    from pathlib import Path as _Path
+
+    monkeypatch.setattr(_Path, "home", classmethod(lambda cls: tmp_path))
+
+    assert (
+        installers._antigravity_oauth_token_path()
+        == tmp_path / ".gemini/antigravity-cli/antigravity-oauth-token"
+    )
+
+
+def test_antigravity_oauth_token_is_never_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Existence-check only -- a token file that cannot be opened (e.g. a
+
+    directory in its place, or unreadable permissions) must still count as
+    "present" rather than raising, since production code never reads it."""
+    home = tmp_path / "home"
+    _isolate_antigravity_home(monkeypatch, home)
+    _mark_antigravity_logged_in(home)
+    token_path = home / ".gemini/antigravity-cli/antigravity-oauth-token"
+
+    original_read_text = Path.read_text
+
+    def _forbidden_read_text(
+        self: Path, encoding: str | None = None, errors: str | None = None
+    ) -> str:
+        if self == token_path:
+            raise AssertionError("oauth token file must never be opened")
+        return original_read_text(self, encoding=encoding, errors=errors)
+
+    monkeypatch.setattr(Path, "read_text", _forbidden_read_text)
+    run = _RecordingAgyRun()
+    _stub_agy(monkeypatch, present=True, run=run)
+
+    assert installers.register_antigravity_mcp_servers() == 2
 
 
 def test_registration_repairs_owned_json_entry_without_reformatting_unrelated_entry(

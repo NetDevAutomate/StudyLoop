@@ -12,12 +12,15 @@ def test_initial_prerelease_harness_scope_is_explicit() -> None:
     )
 
     # pi promoted 2026-09-16 (issue #21 evidence receipt); opencode and grok
-    # stay preview with the reasons named in that receipt.
+    # stay preview with the reasons named in that receipt. Antigravity CLI
+    # joins preview 2026-12-07 on a single live-probe run, not yet the
+    # five-item harness-evidence.py receipt.
     assert CORE_HARNESSES == ("kiro", "codex", "claude", "pi")
-    assert PREVIEW_HARNESSES == ("opencode", "grok")
+    assert PREVIEW_HARNESSES == ("opencode", "grok", "antigravity")
     assert (*CORE_HARNESSES, *PREVIEW_HARNESSES) == RELEASE_HARNESSES
     assert "gemini" not in RELEASE_HARNESSES
     assert "grok" in RELEASE_HARNESSES
+    assert "antigravity" in RELEASE_HARNESSES
     assert SESSION_SOURCE_BY_HARNESS == {
         "kiro": "kiro_cli",
         "codex": "codex",
@@ -25,6 +28,7 @@ def test_initial_prerelease_harness_scope_is_explicit() -> None:
         "opencode": "opencode",
         "pi": "pi",
         "grok": "grok",
+        "antigravity": "antigravity_cli",
     }
 
 

@@ -3,8 +3,9 @@
 Ruling (Andy, 2026-09-10), recorded in
 ``docs/architecture/session-memory/receipts/adapter-scope-2026-09-10.md``
 (§4.4-4.5 and §5 "Stage 4"): the supported adapters are exactly kiro-cli,
-Claude Code, Codex, OpenCode, pi and Grok Build. The live database holds 5,879
-sessions, of which 1,279 carry seven retired labels — ``repoprompt``,
+Claude Code, Codex, OpenCode, pi and Grok Build, since joined by a seventh,
+Antigravity CLI (preview tier; see the Antigravity ADR). The live database
+holds 5,879 sessions, of which 1,279 carry seven retired labels — ``repoprompt``,
 ``aider``, ``kilocode_cli``, ``litellm-proxy``, ``gemini_cli``,
 ``bedrock_proxy``, ``omp``. Those rows are **hidden at product read paths and
 never deleted**: the database is the only surviving copy of most of that
@@ -18,12 +19,14 @@ so a harness cannot be added to the registry and forgotten here, plus
 ``tutor_checkpoint`` (receipt §4.4), which no exporter declares because it is
 not a harness.
 
-``kirocrew`` is the one exporter whose source is not a harness: KiroCrew is an
-autonomous agent built on kiro-cli, not a study mentor StudyLoop launches, so
-its sessions are imported and searchable but it joins none of the launch layers
-(adapters, installers, doctor's agent table, study extraction). The ruling's
-six-harness set is unchanged; ``EXPORT_ONLY_SOURCES`` names the exception so
-the parity guard can hold both sets to one literal.
+``kirocrew`` and ``antigravity_desktop`` are the exporters whose source is not
+a harness. KiroCrew is an autonomous agent built on kiro-cli, not a study
+mentor StudyLoop launches; Antigravity Desktop has no verified real-world
+install anywhere this change's research reached (see the Antigravity ADR) and
+so ships export/search-only, same precedent. Both sources' sessions are
+imported and searchable but join none of the launch layers (adapters,
+installers, doctor's agent table, study extraction). ``EXPORT_ONLY_SOURCES``
+names the exceptions so the parity guard can hold both sets to one literal.
 
 Import direction (do not reverse): ``context.scope`` imports this module
 *inside* its predicate function. ``agent_session_tools.exporters`` reaches
@@ -44,7 +47,7 @@ FIRST_PARTY_SOURCES: frozenset[str] = frozenset({"study_mentor"})
 
 #: Sources with an exporter but no StudyLoop harness. ``studyloop.harnesses``
 #: carries the same literal; ``test_adapter_parity.py`` binds the two.
-EXPORT_ONLY_SOURCES: frozenset[str] = frozenset({"kirocrew"})
+EXPORT_ONLY_SOURCES: frozenset[str] = frozenset({"kirocrew", "antigravity_desktop"})
 
 #: Every ``sessions.source`` value a product read path will return.
 SUPPORTED_SOURCES: frozenset[str] = (

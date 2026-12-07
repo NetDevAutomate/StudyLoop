@@ -66,8 +66,11 @@ class TestExporterProtocolConformance:
 
 class TestRegistryContents:
     def test_exact_release_keys(self) -> None:
-        # Six harnesses plus the export-only ``kirocrew`` source, alphabetical.
+        # Seven harnesses plus the export-only ``kirocrew`` and
+        # ``antigravity_desktop`` sources, alphabetical.
         assert tuple(EXPORTERS) == (
+            "antigravity",
+            "antigravity_desktop",
             "claude",
             "codex",
             "grok",

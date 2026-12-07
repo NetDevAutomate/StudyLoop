@@ -75,7 +75,15 @@ def build_wrapped_agent_cmd(
     session cleans up automatically via cleanup_on_exit().
     """
     python = sys.executable
-    path_prefix = f"export PATH={session_dir}:$PATH; "
+    # session_dir is interpolated into shell source, so it must be quoted
+    # exactly like the STUDYLOOP_* env values below: unquoted, a space in
+    # the path breaks `export`'s own parsing (silently truncating $PATH for
+    # the rest of this wrapped command), a shell metacharacter like `$` gets
+    # expanded instead of taken literally, and a stray single quote aborts
+    # the whole wrapped command with a syntax error before the agent even
+    # starts. `shlex.quote` wraps in single quotes, which also keeps `$PATH`
+    # itself from being quoted (it is outside the quoted span).
+    path_prefix = f"export PATH={shlex.quote(str(session_dir))}:$PATH; "
 
     # Propagate STUDYLOOP_* env vars so cleanup_on_exit() (which runs as
     # a fresh Python subprocess) inherits overrides like STUDYLOOP_KIRO_AGENTS_DIR.

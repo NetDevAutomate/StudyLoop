@@ -1,0 +1,13 @@
+schema: spec-driven
+created: 2026-12-07
+# Other packages of this change are landing code in parallel on the same branch
+# (feat/antigravity-harness). Read by scripts/check-release-consistency.py
+# (validate_openspec_changes_shipped) only in --release mode, and by the
+# openspec-gate pre-tool-use hook (warn-only on commits, block-only on a
+# release action). This change is intended to ship and be archived before any
+# release tag is cut, so it carries no x-deferred reason: an x-deferred entry
+# would misstate intent (it exists for a change that will NOT ship in the next
+# release, not for one that is mid-flight toward shipping). If a release is cut
+# before every package here lands and the change is archived, whoever cuts it
+# must either finish the archive first or add an honest x-deferred reason then
+# -- see CHANGELOG.md's "openspec-gate" note under this change's entry.

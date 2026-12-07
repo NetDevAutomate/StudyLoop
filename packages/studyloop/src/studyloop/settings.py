@@ -1145,7 +1145,7 @@ topics:
 # Override per-session with: studyloop study "topic" --agent kiro
 # Override via env var: STUDYLOOP_AGENT=kiro
 # agents:
-#   priority: [kiro, codex, claude, opencode, pi, grok]
+#   priority: [kiro, codex, claude, opencode, pi, grok, antigravity]
 # Medication timing (optional — for ADHD stimulant medication awareness)
 # Uncomment to enable medication-aware session recommendations
 # medication:

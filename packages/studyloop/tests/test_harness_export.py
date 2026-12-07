@@ -658,6 +658,24 @@ class TestHarnessDoctorCheck:
             assert results[f"session_memory_skill_{tool}"] == "pass"
             assert results[f"session_export_hook_{tool}"] == "pass"
 
+    def test_antigravity_gets_a_documented_na_row_not_a_silent_gap(self, home: Path):
+        """ADR-0022 and the harness-session-memory delta spec both require
+        doctor to name Antigravity's missing lifecycle-hook surface as a
+        documented N/A, with `studyloop install sweep` as the mitigation --
+        never a generic "missing" warning, and never silence."""
+        from studyloop.doctor.harness import check_harness_export
+
+        with (
+            patch.object(installers, "detect_available_agent_tools", return_value=["antigravity"]),
+            patch("studyloop.doctor.harness.shutil.which", return_value="/usr/bin/agy"),
+        ):
+            results = {r.name: r for r in check_harness_export()}
+        row = results["session_export_hook_antigravity"]
+        assert row.status == "info"
+        assert row.fix_command == "studyloop install sweep"
+        assert "agy" in row.message
+        assert "no" in row.message.lower()
+
     def test_results_are_auto_fixable_warnings(self, home: Path):
         from studyloop.doctor.harness import check_harness_export
 

@@ -2,6 +2,9 @@
 """Export sessions from AI coding CLI tools to unified SQLite database.
 
 Supported sources:
+- Antigravity CLI (~/.gemini/antigravity-cli/; preview tier)
+- Antigravity Desktop (~/.gemini/antigravity/; export-only, not a harness --
+  built to Google's documented layout but not run against a real install)
 - Claude Code (~/.claude/projects/)
 - Codex (~/.codex/sessions/)
 - Kiro CLI (~/Library/Application Support/kiro-cli/)
@@ -281,6 +284,8 @@ def create_progress_bar() -> Progress | None:
 
 # Valid source choices for CLI
 SOURCE_CHOICES = [
+    "antigravity",
+    "antigravity_desktop",
     "claude",
     "codex",
     "grok",
@@ -562,6 +567,16 @@ def export(
         ),
     ] = None,
     # Source selection flags (mutually exclusive behavior handled in code)
+    antigravity_only: Annotated[
+        bool,
+        typer.Option("--antigravity-only", help="Only export Antigravity CLI"),
+    ] = False,
+    antigravity_desktop_only: Annotated[
+        bool,
+        typer.Option(
+            "--antigravity-desktop-only", help="Only export Antigravity Desktop"
+        ),
+    ] = False,
     claude_only: Annotated[
         bool, typer.Option("--claude-only", help="Only export Claude Code")
     ] = False,
@@ -653,6 +668,10 @@ def export(
     """Export AI coding assistant sessions to SQLite database.
 
     Supported sources:
+    - antigravity_cli: Antigravity CLI (~/.gemini/antigravity-cli/; preview tier)
+    - antigravity_desktop: Antigravity Desktop (~/.gemini/antigravity/; export-only,
+      not a harness; built to Google's documented layout but not run against a
+      real install)
     - claude_code: Claude Code (~/.claude/projects/)
     - codex: Codex (~/.codex/sessions/)
     - kiro_cli: Kiro CLI (~/Library/Application Support/kiro-cli/)
@@ -685,6 +704,8 @@ def export(
 
     # Determine which sources to export
     only_flags = {
+        "antigravity": antigravity_only,
+        "antigravity_desktop": antigravity_desktop_only,
         "claude": claude_only,
         "codex": codex_only,
         "grok": grok_only,

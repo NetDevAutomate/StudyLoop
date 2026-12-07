@@ -31,9 +31,19 @@ ACCEPTANCE_DIR = _tests_dir / "acceptance"
 
 
 class TestSelectionParsing:
-    def test_harness_default_is_all_six(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_harness_default_is_all_release_harnesses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.delenv("STUDYLOOP_ACC_HARNESS", raising=False)
-        assert set(selected_harnesses()) == {"kiro", "codex", "claude", "opencode", "pi", "grok"}
+        assert set(selected_harnesses()) == {
+            "kiro",
+            "codex",
+            "claude",
+            "opencode",
+            "pi",
+            "grok",
+            "antigravity",
+        }
 
     def test_harness_comma_list(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("STUDYLOOP_ACC_HARNESS", "kiro, codex")

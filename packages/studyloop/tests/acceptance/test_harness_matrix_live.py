@@ -1,9 +1,9 @@
 """Harness x surface x transport coverage: the CLI/tmux acceptance matrix.
 
 Extends B1's web-ACP Kiro lane (test_kiro_web_acp_lane.py) to the CLI/tmux
-path -- E-B8 says that is where all SIX harnesses actually launch, not just
-Kiro-over-web -- so ``STUDYLOOP_ACC=1 just testacc HARNESS=codex`` drives the
-REAL harness binary through ``studyloop study --agent codex`` under a
+path -- E-B8 says that is where every release harness actually launches, not
+just Kiro-over-web -- so ``STUDYLOOP_ACC=1 just testacc HARNESS=codex`` drives
+the REAL harness binary through ``studyloop study --agent codex`` under a
 scratch env, with the scripted learner supplying deterministic turns and
 B1's deterministic gate/skip machinery. Coverage is published as a MATRIX,
 never one green check per harness (council D-19) -- see
@@ -11,8 +11,9 @@ docs/acceptance-testing.md's coverage inventory for the tracked exclusions.
 
 ORDER (this lane's brief, council amendment): codex + claude first (E-03
 usage), then the rest of CORE over tmux (kiro -- its web-ACP coverage in B1
-does not certify the CLI path -- and pi, core since 2026-09-16), then the
-PREVIEW harnesses opencode/grok, never a blocker. ``HARNESS_ORDER`` is a literal re-ordering of
+does not certify the CLI path -- and pi, core since 2026-09-16), then every
+PREVIEW harness (opencode, grok, antigravity, in that order), never a
+blocker. ``HARNESS_ORDER`` is a literal re-ordering of
 ``RELEASE_HARNESSES``, not a hand-maintained separate list -- the structural
 guard that keeps the two from drifting apart lives in
 ``tests/test_harness_matrix_live_mechanics.py`` (an UNGATED module, not
@@ -35,7 +36,7 @@ already name.
 AVAILABILITY (per-harness quirks as fixtures, not if/else soup): every
 harness gets a named skip when its binary is missing. Only ``kiro`` has a
 verified, side-effect-free "authenticated under THIS scratch HOME" probe
-(``kiro-cli whoami``, the same check B1's Kiro lane uses) -- the other five
+(``kiro-cli whoami``, the same check B1's Kiro lane uses) -- the other six
 fall back to binary-presence-only, a TRACKED EXCLUSION (see
 docs/acceptance-testing.md) rather than a silently weaker check nobody
 wrote down. A live run against an unauthenticated real binary still cannot
@@ -94,7 +95,15 @@ pytestmark = [
 #: test_harness_order_is_exactly_release_harnesses_reordered (an UNGATED
 #: module -- see that file's module docstring for why this guard must not
 #: live behind the acceptance marker).
-HARNESS_ORDER: tuple[str, ...] = ("codex", "claude", "kiro", "pi", "opencode", "grok")
+HARNESS_ORDER: tuple[str, ...] = (
+    "codex",
+    "claude",
+    "kiro",
+    "pi",
+    "opencode",
+    "grok",
+    "antigravity",
+)
 
 #: D-21(2) requires "start -> >=3 scripted turns -> ...". Three free-form
 #: turns, not scripted around any particular expected reply (D-17: pane
@@ -135,7 +144,7 @@ def _kiro_probe(binary: str, env: Mapping[str, str]) -> tuple[bool, str]:
 
 
 def _presence_only_probe(binary: str, env: Mapping[str, str]) -> tuple[bool, str]:
-    """Fallback for the five harnesses with no verified auth-check probe.
+    """Fallback for the six harnesses with no verified auth-check probe.
 
     TRACKED EXCLUSION (docs/acceptance-testing.md): a binary can be present
     and still fail live (missing login, missing quota) -- that failure
@@ -154,6 +163,7 @@ PROBES: dict[str, Callable[[str, Mapping[str, str]], tuple[bool, str]]] = {
     "opencode": _presence_only_probe,
     "pi": _presence_only_probe,
     "grok": _presence_only_probe,
+    "antigravity": _presence_only_probe,
 }
 
 

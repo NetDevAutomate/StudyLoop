@@ -9,6 +9,15 @@ experience may change before `1.0.0`.
 
 ### Added
 
+- Antigravity CLI (`agy`) is now a preview harness: `studyloop study --agent antigravity` starts a
+  mentor session without writing anything to your global Antigravity settings, and
+  `session-export --antigravity-only` brings its conversations into session memory and search.
+  Antigravity Desktop conversations can also be imported for search, though that reader has not
+  yet been run against a real Desktop install -- it is built and tested only against fixtures of
+  Google's documented on-disk layout, so treat it as unverified for now. Desktop is also known to
+  sometimes leave a conversation's transcript empty (a reported persistence bug); that is counted
+  as an empty session, not an error, and is not recoverable. Gemini CLI and the Antigravity IDE
+  are still not supported.
 - `studyloop install sweep [--uninstall]` schedules a full `session-export` every two hours as
   the safety net for what the stop hooks miss. On macOS it writes and loads the launchd agent
   `~/Library/LaunchAgents/com.studyloop.export-sweep.plist` (`StartInterval` 7200, `RunAtLoad`

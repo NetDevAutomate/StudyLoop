@@ -11,10 +11,10 @@ The core release harnesses are:
 - **Claude Code**
 - **pi** — core since 2026-09-16, when all five release-evidence items passed on a real install (`docs/architecture/plan-integration/receipts/harness-evidence-2026-09-16.md`)
 
-StudyLoop also includes complete integrations for **OpenCode** and **Grok Build**. They are shown as preview harnesses until their live release checks pass on the target environment; the same receipt records exactly which check each one is still missing.
+StudyLoop also includes complete integrations for **OpenCode**, **Grok Build**, and **Antigravity CLI**. They are shown as preview harnesses until their live release checks pass on the target environment; the same receipt records exactly which check each one is still missing.
 
-Gemini CLI and Antigravity are not mentor harnesses in this pre-release.
-Their presence on your computer will not make StudyLoop advertise or select them.
+Gemini CLI is not a mentor harness in this pre-release.
+Its presence on your computer will not make StudyLoop advertise or select it.
 
 The `study-plan-architect` persona (Claude, OpenCode, Kiro) interviews you into
 a study plan and evaluates it against real study evidence at the start,
@@ -40,6 +40,7 @@ studyloop install agents --tool claude
 studyloop install agents --tool opencode
 studyloop install agents --tool pi
 studyloop install agents --tool grok
+studyloop install agents --tool antigravity
 ```
 
 Then check the result:
@@ -58,7 +59,7 @@ The easiest route is the Web UI: open **Study Session**, choose an available har
 studyloop study "Python generators" --agent kiro
 ```
 
-Replace `kiro` with `codex`, `claude`, `opencode`, `pi`, or `grok`.
+Replace `kiro` with `codex`, `claude`, `opencode`, `pi`, `grok`, or `antigravity`.
 
 ## What each integration installs
 
@@ -184,12 +185,40 @@ studyloop doctor --category agents
 
 Doctor checks that the `grok` binary responds. There is no installed Grok definition to check: the launcher writes the persona as `AGENTS.md` into each session directory, and the repo-root `AGENTS.md` is the contributor file.
 
+### Antigravity CLI
+
+Antigravity CLI is Google's terminal coding agent (binary `agy`). Like Codex and Grok Build, it reads the `AGENTS.md` that `studyloop study` writes into each session directory, so there is no Antigravity-specific persona and no `agents/antigravity/` directory, by design.
+
+Antigravity CLI asks to trust a fresh workspace before it will read or edit anything in it. StudyLoop answers that prompt for you on every launch by passing `--settings '{"trustedWorkspaces": ["<session_dir>"]}'` on the command line — a per-invocation argument, not a write to your global `~/.gemini/antigravity-cli/settings.json`. That file is never touched; trust is supplied fresh every session and forgotten when the process exits. The path inside `trustedWorkspaces` must be the exact, non-canonicalized directory StudyLoop passes — Antigravity CLI compares it as a literal string against its own reported working directory, not a resolved realpath, so the launcher never substitutes one spelling for the other.
+
+`studyloop install agents --tool antigravity` writes nothing into a repository and installs no agent definition: it registers StudyLoop's `session-db` and `studyloop` MCP servers globally with `agy mcp add`, the same point at which Grok Build's are registered with `grok mcp add`. `studyloop install agents --uninstall` removes them the same way, with `agy mcp remove`. `agy` itself can block for up to 60 seconds waiting for sign-in when it is not signed in — but registration is hardened specifically against that: if `agy` is not on PATH, or the OAuth token file it writes on sign-in (`~/.gemini/antigravity-cli/antigravity-oauth-token`) does not exist, registration (and unregistration) is skipped immediately with no `agy` subprocess call at all, so `studyloop install agents`/`--uninstall` never waits on that block. When `agy` IS signed in, every registration call still carries its own 10-second timeout, well under the 60-second risk.
+
+Launching through `studyloop study` creates the session context and starts Antigravity CLI in that directory; it resumes with its native `--continue` option, which StudyLoop passes unconditionally — safe even the first time, when there is no prior conversation to resume.
+
+If `agy` is not signed in when you launch a session directly (outside `studyloop doctor`, which only runs the instant, offline `agy --version` health check), it waits up to 60 seconds for you to sign in before exiting — StudyLoop does not intercept a direct launch the way it does `install agents`, so budget for that wait if you have not signed in yet. There is no separate "launch timeout" StudyLoop imposes on top of it.
+
+Antigravity CLI has no native lifecycle-hook surface at all — no launch-time, session-end, or equivalent mechanism was found for `agy` — so `studyloop doctor` reports that absence as a documented N/A, not a silent gap or an auto-fixable warning. Run `studyloop install sweep` to schedule session-export on a timer instead; without it, Antigravity CLI sessions are only exported the next time something else (another hook, or a manual `session-export`) runs.
+
+Antigravity CLI is treated as a hub-served harness for the shared skills in `~/.agents/skills/` (`studyloop-xtiles-wind-down`, `studyloop-session-memory`): no per-harness link is installed for it, the same as Codex, OpenCode and Grok Build. The evidence for `agy` actually reading that hub is weaker than for those three — a single secondary web source, never live-probed, reports cross-tool skill discovery at `~/.agents/skills/` since `agy` v1.5.16 — so if a future `agy` release does not read that directory, the skills silently go unseen rather than erroring; `session-query` directly, or asking the mentor to run it, still surfaces a prior session either way.
+
+Session export reads two separate stores under this one harness: `antigravity_cli` (`~/.gemini/antigravity-cli`, the CLI's own transcripts — a full exporter, covered by tests) and `antigravity_desktop` (`~/.gemini/antigravity`, the separate Antigravity Desktop application). The Desktop reader is built to read the same on-disk transcript layout Google documents for the CLI and is tested against fixtures of that shape, but it has **not** been run against a real Desktop install — the app was not available on the machine this exporter was written on. Desktop is also known to sometimes leave a conversation's transcript empty (a reported persistence bug); an empty transcript is counted as an empty session, not an error, and cannot be recovered. Desktop's `conversations/*.pb` files are not read at all. Antigravity IDE (`~/.gemini/antigravity-ide`) is a third, separate store that this release does not read or export from under any label.
+
+If `agy` is not on your PATH yet, install it from Google's own instructions before running the commands above.
+
+Then confirm the wiring:
+
+```bash
+studyloop doctor --category agents
+```
+
+Doctor checks that the `agy` binary responds. There is no installed Antigravity definition to check: the launcher writes the persona as `AGENTS.md` into each session directory, and the repo-root `AGENTS.md` is the contributor file.
+
 ## Session memory and automatic export
 
 `studyloop install agents` installs one canonical
 `studyloop-session-memory` skill into `~/.agents/skills/`. Codex, OpenCode,
-pi and Grok Build discover that hub directly; Kiro and Claude receive links
-from their native skill directories. The skill
+pi, Grok Build and Antigravity CLI discover that hub directly; Kiro and Claude
+receive links from their native skill directories. The skill
 prefers the `session_search` MCP tool and falls back to the installed
 `session-query` CLI, so a missing MCP registration never silently disables
 retrieval.
@@ -205,6 +234,7 @@ that exposes one:
 | OpenCode | global plugin, `session.idle` event | shared skill + `session-db`/`studyloop` MCP + `session-query` fallback |
 | pi | global extension, `session_shutdown` event | shared skill + `session-query` (no MCP by design) |
 | Grok Build | global `~/.grok/hooks/studyloop.json` `SessionEnd` hook | shared skill + `session-db`/`studyloop` MCP + `session-query` fallback |
+| Antigravity CLI | none — `agy` exposes no lifecycle-hook surface, so `doctor/harness.py` has no branch for it | `session-db`/`studyloop` MCP (registered at install time) + shared skill (unverified discovery) + `session-query` fallback |
 
 All installed hooks run `session-export --<harness>-only` best-effort and never
 block session close. Codex reviews and trusts a newly installed command-hook
@@ -244,6 +274,14 @@ The consumer **Claude Desktop** application is a different product: this repo
 has no evidence that it supports Claude Code hooks or writes Claude Code's
 session store, so StudyLoop does not claim or fake support for it. Doctor
 reports only evidence-backed coding-harness integrations.
+
+**Antigravity Desktop** is different again: it is a tracked export-only source
+(`antigravity_desktop`, see the Antigravity CLI section above), not a mentor
+harness — there is no adapter, no installer, and no doctor row for it, and
+`studyloop install agents` never touches it. `session-export` reads its store
+if present on this machine, but that reader has not been exercised against a
+real Desktop install; treat any Desktop session it finds as a bonus, not a
+verified capture path.
 
 ## Study-plan tools over MCP
 
@@ -292,9 +330,9 @@ the grant. The same correction reached the Kiro `study-mentor` on
 2026-09-16: its twelve MCP grants had used the `mcp_` spelling and were
 inert, so after `studyloop install agents` an existing mentor install starts
 seeing and using the six `studyloop` tools and the six `session-db` tools its
-file always named. OpenCode, Codex and Grok Build register the server globally
-(`studyloop install agents` writes it into each harness's own MCP
-configuration), so their architects reach the tools without a per-agent
+file always named. OpenCode, Codex, Grok Build and Antigravity CLI register the
+server globally (`studyloop install agents` writes it into each harness's own
+MCP configuration), so their architects reach the tools without a per-agent
 grant; pi has no MCP client and takes the CLI fallback the persona describes
 by design. A Web-launched architect (`purpose=planning`) carries the same
 persona and uses whichever servers its agent process is connected to.
@@ -354,8 +392,9 @@ shared `~/.agents/` skill hub is removed in both cases. For each harness it remo
   (that last file is deleted once nothing else is in it). Hooks you added yourself stay;
 - the `session-db` and `studyloop` MCP servers from Claude Code (`~/.claude.json`),
   Kiro (`~/.kiro/settings/mcp.json`), Codex (`~/.codex/config.toml`), OpenCode
-  (`~/.config/opencode/opencode.json`) and Grok Build (`grok mcp remove`). Every other
-  server and setting in those four files keeps its exact bytes.
+  (`~/.config/opencode/opencode.json`), Grok Build (`grok mcp remove`) and
+  Antigravity CLI (`agy mcp remove`). Every other server and setting in those
+  files keeps its exact bytes.
 
 It does not:
 

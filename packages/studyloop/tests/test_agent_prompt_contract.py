@@ -211,6 +211,7 @@ _PROSE_HARNESS_TO_TOOL_ID = {
     "Codex": "codex",
     "OpenCode": "opencode",
     "Grok Build": "grok",
+    "Antigravity CLI": "antigravity",
 }
 
 

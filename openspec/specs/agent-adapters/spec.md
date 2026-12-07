@@ -34,11 +34,11 @@ skipped (opt-out, not a warning). The module-level cache (`_registry`)
 is built on first access and cleared by `reset_registry()` for test
 isolation.
 
-#### Scenario: Normal startup with Claude and Gemini installed
+#### Scenario: Normal startup with Claude and Codex installed
 - **WHEN** `get_all_adapters()` is called for the first time
 - **THEN** it returns a dict keyed by adapter name (e.g. `"claude"`,
-  `"gemini"`) containing `AgentAdapter` instances loaded from
-  `claude.py`, `gemini.py`, etc.
+  `"codex"`) containing `AgentAdapter` instances loaded from
+  `claude.py`, `codex.py`, etc.
 
 #### Scenario: Adapter module raises on import
 - **WHEN** a sibling module throws during import (e.g. missing

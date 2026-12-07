@@ -43,7 +43,7 @@ _REAL_AUTH_ENV = "STUDYLOOP_ACC_REAL_AUTH"
 
 
 def selected_harnesses() -> tuple[str, ...]:
-    """Parse ``STUDYLOOP_ACC_HARNESS`` — a comma list, default ALL SIX (O-7)."""
+    """Parse ``STUDYLOOP_ACC_HARNESS`` — a comma list, default ALL RELEASE HARNESSES (O-7)."""
     raw = os.environ.get(_HARNESS_ENV, "").strip()
     if not raw:
         return tuple(RELEASE_HARNESSES)

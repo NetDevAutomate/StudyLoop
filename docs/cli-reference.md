@@ -155,6 +155,7 @@ studyloop study "topic" --bind 100.64.0.5 --password SECRET  # Explicit Basic-au
 studyloop study "topic" --lan                           # Deprecated: every interface in cleartext; use --bind
 studyloop study "topic" --agent opencode                # Preview OpenCode integration
 studyloop study "topic" --agent pi                      # Preview pi integration
+studyloop study "topic" --agent antigravity             # Preview Antigravity CLI integration
 studyloop study --resume                                # Resume conversation (-r)
 studyloop study --end                                   # End session cleanly
 studyloop park "How does asyncio compare?"              # Park mid-session
@@ -541,7 +542,7 @@ lan_password: ""     # persistent Basic-auth password for --bind/--lan (auto-gen
 
 ```yaml
 agents:
-  priority: [kiro, codex, claude, opencode, pi, grok]
+  priority: [kiro, codex, claude, opencode, pi, grok, antigravity]
 ```
 
 ### Modules and drills
@@ -668,6 +669,8 @@ The `--sources` values below are the complete set the CLI accepts — anything e
 
 | Source | Tool |
 |--------|------|
+| `antigravity` | Antigravity CLI |
+| `antigravity_desktop` | Antigravity Desktop (export-only: not a mentor harness; unverified against a real install, see [Agent Installation](agent-install.md#antigravity-cli)) |
 | `claude` | Claude Code |
 | `codex` | OpenAI Codex CLI |
 | `grok` | Grok Build |
@@ -750,6 +753,7 @@ studyloop install agents --tool claude --tool kiro
 studyloop install agents --tool opencode
 studyloop install agents --tool pi
 studyloop install agents --tool grok
+studyloop install agents --tool antigravity
 studyloop install sweep
 studyloop install sweep --uninstall
 
@@ -763,6 +767,8 @@ session-export --kirocrew-only
 session-export --opencode-only
 session-export --pi-only
 session-export --grok-only
+session-export --antigravity-only
+session-export --antigravity-desktop-only
 session-export --full
 session-export --kiro-only --lock-timeout 300   # outwait a long-running export or sync
 ```

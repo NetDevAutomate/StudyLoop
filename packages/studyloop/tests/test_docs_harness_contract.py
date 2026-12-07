@@ -62,7 +62,7 @@ _NUMBER_WORDS = {
     10: "ten",
 }
 _CORRECT_COUNT_WORD = _NUMBER_WORDS[len(HARNESSES)]
-assert _CORRECT_COUNT_WORD == "six"
+assert _CORRECT_COUNT_WORD == "seven"
 
 
 def _read(rel_path: str) -> str:

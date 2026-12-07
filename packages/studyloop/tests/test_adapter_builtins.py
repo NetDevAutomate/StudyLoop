@@ -9,8 +9,9 @@ from unittest.mock import patch
 import pytest
 
 # Registry order is RELEASE_HARNESSES order (core tier first): pi moved into
-# the core tier on 2026-09-16, ahead of the preview pair.
-BUILTIN_ADAPTERS = ["kiro", "codex", "claude", "pi", "opencode", "grok"]
+# the core tier on 2026-09-16, ahead of the preview trio (antigravity joined
+# 2026-12-07, last in PREVIEW_HARNESSES).
+BUILTIN_ADAPTERS = ["kiro", "codex", "claude", "pi", "opencode", "grok", "antigravity"]
 
 
 class TestBuiltinAdapters:
@@ -33,7 +34,7 @@ class TestBuiltinAdapters:
         assert callable(adapter.setup)
         assert callable(adapter.launch_cmd)
 
-    @pytest.mark.parametrize("name", ["codex", "opencode", "pi", "grok"])
+    @pytest.mark.parametrize("name", ["codex", "opencode", "pi", "grok", "antigravity"])
     def test_setup_creates_file_in_session_dir(self, name, tmp_path):
         import importlib
 
@@ -210,6 +211,48 @@ class TestGrokFolderTrust:
         session_dir.mkdir(parents=True)
         _grok_setup("# Grok Persona", session_dir)
         assert not (tmp_path / "absent").exists()
+
+
+class TestAntigravityAdapter:
+    """Antigravity CLI (``agy``) adapter: AGENTS.md persona, trust suppressed
+    by a per-session ``--settings`` blob naming the session dir -- never a
+    global write (no ``trusted_folders.toml``-style persistent file at all,
+    unlike Grok Build above)."""
+
+    def test_antigravity_setup_writes_agents_md(self, tmp_path):
+        from studyloop.adapters.antigravity import _antigravity_setup
+
+        path = _antigravity_setup("# Antigravity Persona", tmp_path)
+        assert path == tmp_path / "AGENTS.md"
+        assert path.exists()
+        assert path.read_text(encoding="utf-8") == "# Antigravity Persona"
+
+    def test_antigravity_launch_new_session(self, tmp_path):
+        import json
+        import shlex
+
+        from studyloop.adapters.antigravity import _antigravity_launch
+
+        persona = tmp_path / "AGENTS.md"
+        cmd = _antigravity_launch(persona, resume=False)
+
+        assert "--continue" not in cmd
+        tokens = shlex.split(cmd)
+        assert tokens[1] == "--settings"
+        assert json.loads(tokens[2]) == {"trustedWorkspaces": [str(tmp_path)]}
+
+    def test_antigravity_launch_resume(self, tmp_path):
+        from studyloop.adapters.antigravity import _antigravity_launch
+
+        persona = tmp_path / "AGENTS.md"
+        cmd = _antigravity_launch(persona, resume=True)
+        assert cmd.endswith("--continue")
+
+    def test_antigravity_has_no_teardown_and_no_mcp_setup(self):
+        from studyloop.adapters.antigravity import ADAPTER
+
+        assert ADAPTER.teardown is None
+        assert ADAPTER.mcp_setup is None
 
 
 class TestKiroAdapter:

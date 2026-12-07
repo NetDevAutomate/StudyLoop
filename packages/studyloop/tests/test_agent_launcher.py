@@ -20,8 +20,17 @@ class TestAgentRegistry:
     def test_release_agents_registered(self):
         from studyloop.agent_launcher import AGENTS
 
-        # RELEASE_HARNESSES order: core tier first (pi core since 2026-09-16).
-        assert tuple(AGENTS) == ("kiro", "codex", "claude", "pi", "opencode", "grok")
+        # RELEASE_HARNESSES order: core tier first (pi core since 2026-09-16),
+        # then the preview trio (antigravity joined 2026-12-07, last).
+        assert tuple(AGENTS) == (
+            "kiro",
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "grok",
+            "antigravity",
+        )
 
     def test_adapters_have_required_fields(self):
         from studyloop.agent_launcher import AGENTS
@@ -47,7 +56,7 @@ class TestAgentRegistry:
     def test_all_agents_are_wired(self, tmp_path):
         from studyloop.agent_launcher import AGENTS
 
-        for name in ("codex", "opencode", "pi", "grok"):
+        for name in ("codex", "opencode", "pi", "grok", "antigravity"):
             # These write to session_dir — should not raise
             path = AGENTS[name].setup("# test content", tmp_path)
             assert path.exists()
@@ -470,6 +479,41 @@ class TestGrokAdapter:
 # ---------------------------------------------------------------------------
 # OpenCode adapter
 # ---------------------------------------------------------------------------
+
+
+class TestAntigravityAdapter:
+    """Antigravity CLI adapter -- the compat re-export, not the adapter module
+    itself (adapters/antigravity.py is covered directly in
+    test_adapter_builtins.py and test_adapter_parity.py)."""
+
+    def test_setup_writes_agents_md(self, tmp_path):
+        from studyloop.agent_launcher import _antigravity_setup
+
+        path = _antigravity_setup("# Antigravity Persona", tmp_path)
+        assert path == tmp_path / "AGENTS.md"
+        assert path.exists()
+        assert path.read_text(encoding="utf-8") == "# Antigravity Persona"
+
+    def test_launch_new_session(self):
+        import shlex
+
+        from studyloop.agent_launcher import _antigravity_launch
+
+        cmd = _antigravity_launch(Path("/tmp/AGENTS.md"), resume=False)
+        assert "--continue" not in shlex.split(cmd)
+
+    def test_launch_resume(self):
+        from studyloop.agent_launcher import _antigravity_launch
+
+        cmd = _antigravity_launch(Path("/tmp/AGENTS.md"), resume=True)
+        assert cmd.endswith("--continue")
+
+    def test_reexports_the_antigravity_launch_instead_of_redefining(self):
+        from studyloop import agent_launcher
+        from studyloop.adapters import antigravity
+
+        assert agent_launcher._antigravity_launch is antigravity._antigravity_launch
+        assert agent_launcher._antigravity_setup is antigravity._antigravity_setup
 
 
 class TestOpenCodeAdapter:

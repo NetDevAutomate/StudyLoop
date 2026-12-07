@@ -1,8 +1,11 @@
-"""Parity guard: the six supported adapters agree at every layer.
+"""Parity guard: the seven supported adapters agree at every layer.
 
-Andy's 2026-09-10 ruling fixes the supported set at exactly kiro, claude,
+Andy's 2026-09-10 ruling fixed the supported set at exactly kiro, claude,
 codex, opencode, pi and grok (Grok Build) -- see
 ``docs/architecture/session-memory/receipts/adapter-scope-2026-09-10.md``.
+Antigravity CLI (``antigravity``, binary ``agy``) joined 2026-12-07 as a
+seventh, preview-tier harness (see ``docs/adr/`` and the adapter's own module
+docstring for the live-probe evidence this rests on).
 
 Before this guard, the set lived in six places that could each drift alone:
 the harness contract, the doctor table, the installer links, the exporter
@@ -14,8 +17,8 @@ must equal it, so the next drift fails here with the layer named.
 One deliberate asymmetry (2026-11-09): the two *export* layers also carry the
 export-only sources (``EXPECTED_EXPORT_ONLY_SOURCES``), sessions that are
 imported and searchable without a harness behind them. Every launch layer
-still equals the six exactly, and the admitted-source sets of both packages
-are bound to the same literal below.
+still equals ``EXPECTED_HARNESSES`` exactly, and the admitted-source sets of
+both packages are bound to the same literal below.
 """
 
 from __future__ import annotations
@@ -41,18 +44,28 @@ from studyloop.harnesses import (
 from studyloop.web.services.session_start import ACP_CAPABLE_AGENTS
 
 #: The ruling. Harness ids as used by ``harnesses.py`` and the exporter registry.
-EXPECTED_HARNESSES = frozenset({"kiro", "claude", "codex", "opencode", "pi", "grok"})
+#: Antigravity CLI (``antigravity``, binary ``agy``) joined 2026-12-07 as a
+#: seventh, preview-tier harness.
+EXPECTED_HARNESSES = frozenset({"kiro", "claude", "codex", "opencode", "pi", "grok", "antigravity"})
 
-#: The ``sessions.source`` labels those six harnesses write. Two differ from
-#: the harness id (``kiro_cli``, ``claude_code``); the rest coincide.
-EXPECTED_SOURCES = frozenset({"kiro_cli", "claude_code", "codex", "opencode", "pi", "grok"})
+#: The ``sessions.source`` labels those seven harnesses write. Three differ
+#: from the harness id (``kiro_cli``, ``claude_code``, ``antigravity_cli``);
+#: the rest coincide.
+EXPECTED_SOURCES = frozenset(
+    {"kiro_cli", "claude_code", "codex", "opencode", "pi", "grok", "antigravity_cli"}
+)
 
 #: Export-only sources: an exporter and a ``--sources`` choice, but no harness.
 #: KiroCrew (2026-11-09) is an autonomous agent built on kiro-cli, not a mentor
 #: StudyLoop launches, so its sessions are imported and searchable while the
-#: six-harness ruling above is unchanged. Its registry key and source label
-#: coincide. This is the ONE literal for that set too.
-EXPECTED_EXPORT_ONLY_SOURCES = frozenset({"kirocrew"})
+#: harness ruling above is unchanged. Antigravity Desktop (2026-12-07) joins
+#: the same way: the owner's request named it explicitly, so it ships
+#: export-only rather than being deferred, but with no adapter, installer,
+#: doctor row or study extraction (see adapters/antigravity.py's module
+#: docstring and the ADR for why it is untested against a real install).
+#: Each registry key and source label coincide. This is the ONE literal for
+#: that set too.
+EXPECTED_EXPORT_ONLY_SOURCES = frozenset({"kirocrew", "antigravity_desktop"})
 
 #: Every label a product read path admits: the six, the export-only sources
 #: and ``study_mentor`` (written live by ``tutor-checkpoint``, no exporter).
@@ -63,7 +76,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 def _layer_diff(name: str, actual: set[str], expected: frozenset[str] = EXPECTED_HARNESSES) -> str:
     return (
-        f"{name} disagrees with the six-adapter ruling: "
+        f"{name} disagrees with the adapter-scope ruling: "
         f"missing {sorted(expected - actual)}, "
         f"unexpected {sorted(actual - expected)}"
     )
@@ -138,7 +151,7 @@ def test_acp_capable_set_is_a_subset_of_the_six() -> None:
 
 
 def test_readme_names_every_supported_harness_by_its_label() -> None:
-    """The README is the first thing a new user reads; it must name all six."""
+    """The README is the first thing a new user reads; it must name every one."""
     text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     missing = [
         harness.label
@@ -163,11 +176,12 @@ def test_readme_names_every_supported_harness_by_its_label() -> None:
 W_AUTO = ("log_topic", "log_struggle", "record_teachback", "record_plan_learning")
 
 #: The mentor definition each harness INSTALLS (global steering / sub-agent).
-#: Codex and Grok Build install none (``None``): their adapters write the persona
-#: the launcher builds into each session directory as ``AGENTS.md``, and the
-#: tracked Codex definition that used to stand here was retired (ADR-0013;
-#: remediation plan 4, item 2). The LIVE session persona is a different document
-#: -- see ``LIVE_PERSONAS`` and ``test_the_built_live_persona_names_each_writer``.
+#: Codex, Grok Build and Antigravity CLI install none (``None``): their
+#: adapters write the persona the launcher builds into each session directory
+#: as ``AGENTS.md``, and the tracked Codex definition that used to stand here
+#: was retired (ADR-0013; remediation plan 4, item 2). The LIVE session
+#: persona is a different document -- see ``LIVE_PERSONAS`` and
+#: ``test_the_built_live_persona_names_each_writer``.
 MENTOR_DEFINITIONS: dict[str, str | None] = {
     "kiro": "agents/kiro/study-mentor/persona.md",
     "claude": "agents/claude/socratic-mentor.md",
@@ -175,6 +189,7 @@ MENTOR_DEFINITIONS: dict[str, str | None] = {
     "codex": None,
     "pi": "agents/pi/AGENTS.md",
     "grok": None,
+    "antigravity": None,
 }
 
 #: What ``studyloop study`` actually hands EVERY adapter's ``setup()`` (council review 9,
@@ -228,12 +243,13 @@ def test_the_built_live_persona_names_each_writer(monkeypatch) -> None:
         assert "recording-protocol.md" in built
 
 
-@pytest.mark.parametrize("harness", ["codex", "grok"])
+@pytest.mark.parametrize("harness", ["codex", "grok", "antigravity"])
 def test_per_session_harnesses_have_no_installed_definition(harness: str) -> None:
-    """Codex and Grok Build read the per-session ``AGENTS.md`` their adapter writes
-    from the built persona, and nothing else; pin that so a tracked ``agents/codex/``
-    or ``agents/grok/`` definition cannot reappear without joining the protocol
-    tests (``MENTOR_DEFINITIONS`` and ``TestRecordingProtocol.DEFINITIONS``)."""
+    """Codex, Grok Build and Antigravity CLI read the per-session ``AGENTS.md``
+    their adapter writes from the built persona, and nothing else; pin that so a
+    tracked ``agents/codex/``, ``agents/grok/`` or ``agents/antigravity/``
+    definition cannot reappear without joining the protocol tests
+    (``MENTOR_DEFINITIONS`` and ``TestRecordingProtocol.DEFINITIONS``)."""
     header = (REPO_ROOT / f"packages/studyloop/src/studyloop/adapters/{harness}.py").read_text(
         encoding="utf-8"
     )
@@ -334,3 +350,119 @@ def test_agent_launcher_reexports_the_kiro_launch_instead_of_redefining() -> Non
     from studyloop.adapters import kiro
 
     assert agent_launcher._kiro_launch is kiro._kiro_launch
+
+
+# ---------------------------------------------------------------------------
+# Antigravity CLI adapter (2026-12-07): persona + trust-string contract
+# ---------------------------------------------------------------------------
+#
+# Data-driven table over the mechanics the live probe
+# (/tmp/agy-research/probe.md) settled: the exact fresh/resume launch
+# strings, the settings JSON naming the UNRESOLVED session dir, and that a
+# session dir with a space and a single quote survives real shell
+# tokenisation -- verified by an actual ``shlex.split`` round trip, not by
+# string-matching the quoted form.
+
+
+class TestAntigravityAdapter:
+    def test_setup_writes_agents_md_with_exact_content(self, tmp_path: Path) -> None:
+        from studyloop.adapters.antigravity import ADAPTER
+
+        persona = ADAPTER.setup("# StudyLoop mentor", tmp_path)
+
+        assert persona == tmp_path / "AGENTS.md"
+        assert persona.read_text(encoding="utf-8") == "# StudyLoop mentor"
+
+    @pytest.mark.parametrize(
+        ("dir_name", "resume"),
+        [
+            ("plain", False),
+            ("plain", True),
+            ("has space", False),
+            ("has space", True),
+            ("o'brien", False),
+            ("o'brien", True),
+            ("has space and o'brien", False),
+            ("has space and o'brien", True),
+        ],
+    )
+    def test_launch_cmd_names_the_exact_session_dir_for_every_path_shape(
+        self, tmp_path: Path, dir_name: str, resume: bool
+    ) -> None:
+        import json
+        import shlex
+        from unittest.mock import patch
+
+        from studyloop.adapters.antigravity import ADAPTER
+
+        session_dir = tmp_path / dir_name
+        session_dir.mkdir()
+        persona = session_dir / "AGENTS.md"
+
+        with patch(
+            "studyloop.adapters.antigravity.shutil.which", return_value="/usr/local/bin/agy"
+        ):
+            cmd = ADAPTER.launch_cmd(persona, resume)
+
+        expected_settings = json.dumps({"trustedWorkspaces": [str(session_dir)]})
+        expected = f"/usr/local/bin/agy --settings {shlex.quote(expected_settings)}"
+        if resume:
+            expected += " --continue"
+        assert cmd == expected
+
+        # The settings blob must survive REAL shell tokenisation as one word
+        # and parse back to the exact, unresolved session dir -- not just
+        # match the string the code happens to build.
+        tokens = shlex.split(cmd)
+        assert tokens[0] == "/usr/local/bin/agy"
+        assert tokens[1] == "--settings"
+        parsed = json.loads(tokens[2])
+        assert parsed == {"trustedWorkspaces": [str(session_dir)]}
+        assert tokens[3:] == (["--continue"] if resume else [])
+
+    def test_launch_cmd_never_resolves_a_symlinked_session_dir(self, tmp_path: Path) -> None:
+        """Probe item 2: agy matches the cwd exactly as it will report it, not
+        a symlink-resolved realpath. A session dir reached through a symlink
+        must appear in the settings JSON by its literal, unresolved spelling."""
+        import json
+        import shlex
+        from unittest.mock import patch
+
+        from studyloop.adapters.antigravity import ADAPTER
+
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        link_dir = tmp_path / "link"
+        link_dir.symlink_to(real_dir)
+        persona = link_dir / "AGENTS.md"
+
+        with patch(
+            "studyloop.adapters.antigravity.shutil.which", return_value="/usr/local/bin/agy"
+        ):
+            cmd = ADAPTER.launch_cmd(persona, False)
+
+        parsed = json.loads(shlex.split(cmd)[2])
+        assert parsed["trustedWorkspaces"] == [str(link_dir)]
+        assert parsed["trustedWorkspaces"][0] != str(real_dir.resolve())
+
+    def test_launch_cmd_falls_back_to_literal_agy_when_binary_missing(self, tmp_path: Path) -> None:
+        """Binary-missing behaviour consistent with every other built-in
+        adapter (grok, opencode, codex, ...): fail closed to the literal
+        binary name, never raise."""
+        from unittest.mock import patch
+
+        from studyloop.adapters.antigravity import ADAPTER
+
+        with patch("studyloop.adapters.antigravity.shutil.which", return_value=None):
+            cmd = ADAPTER.launch_cmd(tmp_path / "AGENTS.md", False)
+
+        assert cmd.startswith("agy ")
+
+    def test_no_teardown_no_mcp_setup(self) -> None:
+        """Nothing persistent is ever written (no global settings write, no
+        trust file) -- unlike Grok Build, there is nothing to tear down and
+        no per-session MCP mechanism to drive."""
+        from studyloop.adapters.antigravity import ADAPTER
+
+        assert ADAPTER.teardown is None
+        assert ADAPTER.mcp_setup is None

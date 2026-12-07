@@ -46,12 +46,18 @@ _XTILES_REFERENCES = f"{_XTILES_SKILL_DIR}/references/harnesses.md"
 #: global search path, so a per-harness link was redundant at best.
 _XTILES_LINKED_HARNESSES = ("kiro", "claude")
 
-#: Codex, OpenCode, pi and Grok Build need no link of their own -- all discover
-#: the hub as a user/global skills directory. Grok Build's skill discovery
-#: "also scans ``.agents/skills/`` (and ``commands/``) at each tier"
+#: Codex, OpenCode, pi, Grok Build and Antigravity CLI need no link of their own
+#: -- all discover the hub as a user/global skills directory. Grok Build's skill
+#: discovery "also scans ``.agents/skills/`` (and ``commands/``) at each tier"
 #: (Grok CLI 1.0.13 user guide, 08-skills.md:29), which includes ``~/.agents/``;
-#: re-admitted 2026-09-10 (receipts/adapter-scope-2026-09-10.md).
-_XTILES_HUB_SERVED_HARNESSES = ("codex", "opencode", "pi", "grok")
+#: re-admitted 2026-09-10 (receipts/adapter-scope-2026-09-10.md). Antigravity
+#: CLI's evidence is weaker -- a single secondary web source (not an official
+#: doc, never live-probed) reports cross-tool skill discovery at
+#: ``~/.agents/skills/`` since agy v1.5.16 (/tmp/agy-research/agy-web-docs.md
+#: SS13) -- but it is specific and plausible, names the exact hub path this
+#: change already uses, and costs nothing extra to rely on: if it is wrong, agy
+#: simply does not see the skill, the same failure mode as pi's paragraph.
+_XTILES_HUB_SERVED_HARNESSES = ("codex", "opencode", "pi", "grok", "antigravity")
 
 #: The two personas the launcher serves to EVERY harness's live session (Codex
 #: and Grok Build read nothing else). Where a contract applies to "what the
@@ -447,7 +453,7 @@ def test_export_instructions_keep_their_manual_command_literals() -> None:
     for relative in _SERVED_PERSONAS:
         text = (repo_root / relative).read_text(encoding="utf-8")
         assert not re.search(r"session-export --\w", text), (
-            f"{relative} is served to all six harnesses and must carry no per-harness flag"
+            f"{relative} is served to all seven harnesses and must carry no per-harness flag"
         )
 
 
@@ -653,7 +659,17 @@ def test_every_release_harness_has_a_real_session_export_hook_contract() -> None
     # `session-export --grok-only`, skipping subagent teardowns) and
     # _HARNESS_EXPORT carries its rules-file mandate. Both are covered in
     # test_harness_export.py.
-    strategies = {"kiro", "opencode", "pi", "claude", "codex", "grok"}
+    # Antigravity CLI joined 2026-12-07 with NO hook strategy at all, by
+    # explicit design (judge.md §C/§E, the ADR): `agy` has no documented
+    # hooks surface (confirmed live + via embedded strings), so neither
+    # doctor/harness.py nor installers.py grows a hook branch for it, and it
+    # has no _HARNESS_EXPORT steering-file entry either. Its session relies
+    # entirely on the served persona's own fallback instruction ("run it
+    # yourself ... if the hook is reported missing") -- the SAME persona text
+    # codex/grok sessions read, since _antigravity_setup writes it verbatim
+    # (adapters/antigravity.py). This is the decision, not the omission the
+    # comment above guards against.
+    strategies = {"kiro", "opencode", "pi", "claude", "codex", "grok", "antigravity"}
     from studyloop.harnesses import RELEASE_HARNESSES
 
     # Every release harness has an explicit export strategy, and no strategy
@@ -661,6 +677,10 @@ def test_every_release_harness_has_a_real_session_export_hook_contract() -> None
     # its hook strategy is a decision, not an omission.
     assert strategies == set(RELEASE_HARNESSES)
     assert "grok" in installers._HARNESS_EXPORT
+    assert "antigravity" not in installers._HARNESS_EXPORT, (
+        "antigravity has no steering file to carry a mandate into -- its export "
+        "instruction comes from the served persona alone (see strategies comment)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -768,7 +788,7 @@ _MANDATE_ONLY_SENTENCE = "This file is shared across harnesses"
 
 @pytest.mark.parametrize("relative", _SERVED_PERSONAS)
 def test_served_personas_embed_the_session_start_sentence_verbatim(relative: str) -> None:
-    """The persona is the one document present at launch on all six harnesses,
+    """The persona is the one document present at launch on all seven harnesses,
     so it carries the session-start recipe itself -- the sentence verbatim (so
     the steering copy and this copy cannot drift unchecked), hedged for both
     tools because the same file serves pi, which has neither MCP server."""

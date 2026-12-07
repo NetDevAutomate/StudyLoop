@@ -314,6 +314,59 @@ class TestHappyPath:
         finally:
             await t.end()
 
+    async def test_child_pwd_env_matches_literal_cwd_spelling_not_realpath(
+        self, config: SessionConfig, tmp_path
+    ) -> None:
+        """A session dir reached through a symlinked path component must
+        report THAT literal spelling as $PWD to the child, not getcwd()'s
+        symlink-resolved realpath.
+
+        Antigravity's adapter embeds the literal, unresolved session dir
+        spelling into ``--settings '{"trustedWorkspaces": [...]}'`` and
+        documents that the caller must preserve that exact spelling
+        (adapters/antigravity.py). Without this, a web-launched session
+        whose cwd passes through a symlink (e.g. macOS's ``/tmp`` ->
+        ``/private/tmp``) reports a DIFFERENT cwd than it was trusted
+        under, and agy's "Do you trust this project?" prompt resurfaces.
+        """
+        sh_path = "/bin/sh"
+        if not os.path.exists(sh_path):
+            pytest.skip("/bin/sh not available")
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        symlinked = tmp_path / "symlinked"
+        symlinked.symlink_to(real_dir)
+
+        cfg = SessionConfig(
+            study_session_id=config.study_session_id,
+            agent=config.agent,
+            persona_file=config.persona_file,
+            cwd=str(symlinked),
+            env=config.env,
+            cols=config.cols,
+            rows=config.rows,
+        )
+
+        t = PTYTransport(
+            resolve_binary=lambda _agent: sh_path,
+            build_launch_cmd=lambda _cfg: [sh_path, "-c", "echo PWD_IS=$PWD"],
+        )
+        try:
+            await t.start(cfg)
+
+            events = await _collect_until(
+                t,
+                predicate=lambda evs: any(
+                    isinstance(e, OutputBytes) and b"PWD_IS=" in e.data for e in evs
+                ),
+                timeout=5.0,
+            )
+            output_events = [e for e in events if isinstance(e, OutputBytes)]
+            combined = b"".join(e.data for e in output_events).decode()
+            assert f"PWD_IS={symlinked}" in combined, combined
+        finally:
+            await t.end()
+
     async def test_resize_does_not_raise(
         self, transport: PTYTransport, config: SessionConfig
     ) -> None:

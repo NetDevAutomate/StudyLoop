@@ -1,20 +1,87 @@
 """CLI contracts for the export source surface.
 
-Covers the ``--sources`` / ``--<source>-only`` CLI surface for the six
-supported sources (claude, codex, grok, kiro, opencode, pi) and the
+Covers the ``--sources`` / ``--<source>-only`` CLI surface for the seven
+supported harness sources (antigravity, claude, codex, grok, kiro, opencode,
+pi) plus the two export-only sources (antigravity_desktop, kirocrew), and the
 rejection of out-of-scope ones.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
+import agent_session_tools.exporters as exporters_module
 from agent_session_tools.export_sessions import SOURCE_CHOICES, app, export
 
 runner = CliRunner()
+
+
+def _write_minimal_antigravity_transcript(root: Path, conversation_id: str) -> None:
+    """One real, minimal conversation under ``<root>/brain/<id>/...`` -- no
+    ``conversation_summaries.db`` needed, since a missing one degrades
+    project_path/title to ``None`` rather than blocking the import.
+    """
+    transcript = (
+        root
+        / "brain"
+        / conversation_id
+        / ".system_generated"
+        / "logs"
+        / "transcript.jsonl"
+    )
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    steps = [
+        {
+            "step_index": 0,
+            "source": "USER_EXPLICIT",
+            "type": "USER_INPUT",
+            "status": "DONE",
+            "created_at": "2026-11-01T09:00:00Z",
+            "content": "<USER_REQUEST>hello</USER_REQUEST>",
+        },
+        {
+            "step_index": 1,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "created_at": "2026-11-01T09:00:01Z",
+            "model": "gemini-4-neon-high",
+            "input_tokens": 1,
+            "output_tokens": 1,
+            "cache_read_tokens": 0,
+            "content": "hi there",
+        },
+    ]
+    transcript.write_text(
+        "".join(json.dumps(s) + "\n" for s in steps), encoding="utf-8"
+    )
+
+
+@pytest.fixture
+def isolated_antigravity_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, Path]:
+    """Point both registered Antigravity exporters at fresh, injected roots.
+
+    ``EXPORTERS["antigravity"]``/``["antigravity_desktop"]`` are built once at
+    import time from the real ``Path.home()`` (see ``exporters/__init__.py``),
+    so a CLI-level test that never injects a root exercises the developer's
+    real ``~/.gemini`` store as a side effect -- final-rulings.md R4 ("Tests
+    never invoke the real `agy` binary and never read the real `~/.gemini`;
+    roots are injected") and judge.md section G point 6 both forbid this.
+    """
+    cli_root = tmp_path / "cli-root"
+    desktop_root = tmp_path / "desktop-root"
+    monkeypatch.setattr(exporters_module.EXPORTERS["antigravity"], "_root", cli_root)
+    monkeypatch.setattr(
+        exporters_module.EXPORTERS["antigravity_desktop"], "_root", desktop_root
+    )
+    return {"cli": cli_root, "desktop": desktop_root}
 
 
 class TestExportDocstringNamesEverySource:
@@ -31,8 +98,11 @@ class TestReleaseSourceChoices:
         assert "pi" in SOURCE_CHOICES
 
     def test_exact_release_sources(self) -> None:
-        # Six harnesses plus the export-only ``kirocrew`` source.
+        # Seven harnesses plus the export-only ``antigravity_desktop`` and
+        # ``kirocrew`` sources.
         assert SOURCE_CHOICES == [
+            "antigravity",
+            "antigravity_desktop",
             "claude",
             "codex",
             "grok",
@@ -45,6 +115,92 @@ class TestReleaseSourceChoices:
     def test_source_choices_sorted(self) -> None:
         assert SOURCE_CHOICES == sorted(SOURCE_CHOICES), (
             "SOURCE_CHOICES must be alphabetically sorted"
+        )
+
+
+class TestAntigravityOnlyFlag:
+    def test_antigravity_only_flag_accepted(
+        self, tmp_path: Path, isolated_antigravity_roots: dict[str, Path]
+    ) -> None:
+        db = tmp_path / "sessions.db"
+        result = runner.invoke(app, ["--antigravity-only", "--output", str(db)])
+        assert result.exit_code != 2, (
+            f"--antigravity-only was rejected as invalid: {result.output}"
+        )
+
+    def test_antigravity_only_in_help(self) -> None:
+        # A wide COLUMNS keeps Rich's help panel from ellipsis-truncating the
+        # long ``--antigravity-desktop-only`` flag name mid-string.
+        result = runner.invoke(app, ["--help"], env={"COLUMNS": "200"})
+        assert result.exit_code == 0
+        assert "--antigravity-only" in result.output
+        assert "--antigravity-desktop-only" in result.output
+
+    def test_antigravity_only_exports_only_antigravity_cli_source(
+        self, tmp_path: Path, isolated_antigravity_roots: dict[str, Path]
+    ) -> None:
+        # Both sources have real, available data: the subset assertion below
+        # is only meaningful if the OTHER source could have been written but
+        # wasn't -- an empty `sources_in_db` would otherwise satisfy any
+        # subset trivially (see the vacuous-pass defect this test fixes).
+        _write_minimal_antigravity_transcript(
+            isolated_antigravity_roots["cli"], "11111111-1111-1111-1111-111111111111"
+        )
+        _write_minimal_antigravity_transcript(
+            isolated_antigravity_roots["desktop"],
+            "22222222-2222-2222-2222-222222222222",
+        )
+        db = tmp_path / "sessions.db"
+        result = runner.invoke(app, ["--antigravity-only", "--output", str(db)])
+        assert result.exit_code != 2, (
+            f"--antigravity-only flagged as bad parameter: {result.output}"
+        )
+        assert db.exists(), "--antigravity-only produced no database at all"
+        conn = sqlite3.connect(db)
+        sources_in_db = {
+            row[0]
+            for row in conn.execute("SELECT DISTINCT source FROM sessions").fetchall()
+        }
+        conn.close()
+        assert sources_in_db == {"antigravity_cli"}, (
+            f"--antigravity-only wrote unexpected sources: {sources_in_db}"
+        )
+
+
+class TestAntigravityDesktopOnlyFlag:
+    def test_antigravity_desktop_only_flag_accepted(
+        self, tmp_path: Path, isolated_antigravity_roots: dict[str, Path]
+    ) -> None:
+        db = tmp_path / "sessions.db"
+        result = runner.invoke(app, ["--antigravity-desktop-only", "--output", str(db)])
+        assert result.exit_code != 2, (
+            f"--antigravity-desktop-only was rejected as invalid: {result.output}"
+        )
+
+    def test_antigravity_desktop_only_exports_only_that_source(
+        self, tmp_path: Path, isolated_antigravity_roots: dict[str, Path]
+    ) -> None:
+        _write_minimal_antigravity_transcript(
+            isolated_antigravity_roots["cli"], "33333333-3333-3333-3333-333333333333"
+        )
+        _write_minimal_antigravity_transcript(
+            isolated_antigravity_roots["desktop"],
+            "44444444-4444-4444-4444-444444444444",
+        )
+        db = tmp_path / "sessions.db"
+        result = runner.invoke(app, ["--antigravity-desktop-only", "--output", str(db)])
+        assert result.exit_code != 2, (
+            f"--antigravity-desktop-only flagged as bad parameter: {result.output}"
+        )
+        assert db.exists(), "--antigravity-desktop-only produced no database at all"
+        conn = sqlite3.connect(db)
+        sources_in_db = {
+            row[0]
+            for row in conn.execute("SELECT DISTINCT source FROM sessions").fetchall()
+        }
+        conn.close()
+        assert sources_in_db == {"antigravity_desktop"}, (
+            f"--antigravity-desktop-only wrote unexpected sources: {sources_in_db}"
         )
 
 

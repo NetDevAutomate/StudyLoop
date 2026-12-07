@@ -1,15 +1,20 @@
 # agent-session-tools
 
 Export, search and sync local coding conversations from Claude Code, Codex,
-Grok Build, Kiro CLI, OpenCode, pi and supported oh-my-pi archives. Grok
-Build is an admitted preview harness with an automatic SessionEnd hook
-(`$GROK_HOME/hooks/studyloop.json`), same as the other release harnesses.
+Grok Build, Kiro CLI, OpenCode, pi, Antigravity CLI and supported oh-my-pi
+archives. Grok Build and Antigravity CLI are admitted preview harnesses;
+Grok Build has an automatic SessionEnd hook (`$GROK_HOME/hooks/studyloop.json`),
+same as the other release harnesses.
 
 KiroCrew transcripts (`~/.kiro/crew/sessions/`, or `$KIROCREW_HOME/sessions/`)
 are imported too, as the export-only source `kirocrew`: KiroCrew is an
 autonomous agent built on kiro-cli, not a mentor harness StudyLoop launches, so
 its sessions are searchable but it has no adapter, installer link or study
-extraction.
+extraction. Antigravity Desktop (`~/.gemini/antigravity/`) is imported the same
+way, as the export-only source `antigravity_desktop`: it is built to Google's
+documented on-disk layout (the same `brain/<id>/.system_generated/logs/transcript.jsonl`
+shape as the CLI) but has not been run against a real Desktop install, so it
+ships export/search-only rather than as a launchable harness.
 
 Part of [StudyLoop](https://github.com/NetDevAutomate/StudyLoop).
 

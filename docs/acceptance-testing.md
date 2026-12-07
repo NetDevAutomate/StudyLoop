@@ -32,7 +32,7 @@ learner's session should — with nothing standing in for the mentor.
 | Variable | Meaning | Default when unset |
 | --- | --- | --- |
 | `STUDYLOOP_ACC` | Must be exactly `1` or every acceptance test skips, naming this variable and this file | unset (tier is off) |
-| `STUDYLOOP_ACC_HARNESS` | Comma list of harnesses to run (`kiro,codex,claude,opencode,pi,grok`) | unset → **all six** |
+| `STUDYLOOP_ACC_HARNESS` | Comma list of harnesses to run (`kiro,codex,claude,opencode,pi,grok,antigravity`) | unset → **all seven** |
 | `STUDYLOOP_ACC_ACTOR` | Which learner backend drives the conversation (see "The learner actors" below) | unset → `scripted` |
 | `STUDYLOOP_ACC_REAL_AUTH` | Exactly `1`: the harness keeps your **real** home and credentials while every StudyLoop pointer stays scratch (see "Real harness auth" below) | unset → scrubbed scratch HOME, no credentials |
 | `LITELLM_API_KEY` | `ACTOR=gateway`: the key for your LiteLLM proxy | unset → `gateway` skips, naming it |
@@ -58,7 +58,7 @@ literal string `"HARNESS=kiro"` as the *first* positional argument. Invoke
 positionally:
 
 ```bash
-just testacc                                    # all six harnesses, scripted actor
+just testacc                                    # all seven harnesses, scripted actor
 just testacc kiro                               # just Kiro, scripted actor
 just testacc kiro scripted tests/acceptance/test_kiro_web_acp_lane.py
 ```
@@ -68,7 +68,7 @@ The one table that maps every positional argument to what it actually sets:
 | Position | `just` parameter | Env var / effect | Default when omitted |
 | --- | --- | --- | --- |
 | (always) | — | `STUDYLOOP_ACC=1` | n/a — the recipe always sets this |
-| 1st | `HARNESS` | `STUDYLOOP_ACC_HARNESS` | `""` → all six harnesses |
+| 1st | `HARNESS` | `STUDYLOOP_ACC_HARNESS` | `""` → all seven harnesses |
 | 2nd | `ACTOR` | `STUDYLOOP_ACC_ACTOR` | `"scripted"` |
 | 3rd | `TESTS` | passed straight through as the pytest path argument, not an env var | `packages/studyloop/tests/acceptance/` |
 
@@ -141,7 +141,7 @@ The scrubbed scratch HOME hands the harness binary **no credentials at all**:
 run while the lane still passed mechanically (a real session started, three
 prompts produced pane changes, the session ended and resumed cleanly). That
 proves the launch plumbing and nothing about the model path — and no harness
-whose credentials live under its home (all six) can ever do better there.
+whose credentials live under its home (all seven) can ever do better there.
 
 `STUDYLOOP_ACC_REAL_AUTH=1` is how a developer certifies a harness's real
 model path **on their own machine**: `isolation.build_real_harness_auth_env`
@@ -339,7 +339,7 @@ that does not include `kiro` (e.g. `just testacc codex`) named-skips it
 before a scratch env or a browser context is ever built, so a run never
 starts a real, billed Kiro session it was not asked to select.
 
-The CLI/tmux path (all six harnesses, not just Kiro-over-web) is
+The CLI/tmux path (all seven harnesses, not just Kiro-over-web) is
 `tests/acceptance/test_harness_matrix_live.py`, described in "The CLI/tmux
 harness matrix" below. This lane's validators are mechanical (a real
 session started, real turns were answered, the session ended without a
@@ -348,11 +348,11 @@ id-set membership, a written wind-down record) — those validators depend on
 the session-memory schema and B4's evidence-writer wiring; see "Coverage
 inventory" below for the exact tracked exclusion.
 
-## The CLI/tmux harness matrix (all six harnesses)
+## The CLI/tmux harness matrix (all seven harnesses)
 
 `tests/acceptance/test_harness_matrix_live.py` extends the Kiro-over-web
 proof above to every `RELEASE_HARNESSES` member over the CLI/tmux surface —
-`E-B8` is where all six harnesses actually launch, not only Kiro. Coverage
+`E-B8` is where all seven harnesses actually launch, not only Kiro. Coverage
 is published as a **matrix** (harness × surface × transport), never a
 single green check per harness (council D-19): see "Coverage inventory"
 below.
@@ -364,8 +364,9 @@ tmux-socket isolation the rest of this document describes, then sends
 ended session (D-21(2)'s "wind-down → resume"), and ends it again. Order
 matters and is fixed, not alphabetical: `codex` and `claude` first (highest
 real usage), then `kiro` over tmux (its web-ACP coverage above does not
-certify the CLI path) and `pi` (core since 2026-09-16), then the PREVIEW
-harnesses `opencode` and `grok` — never a blocker on the CORE four. `HARNESS_ORDER` in the test
+certify the CLI path) and `pi` (core since 2026-09-16), then every PREVIEW
+harness — `opencode`, `grok`, and `antigravity`, in that order — never a
+blocker on the CORE four. `HARNESS_ORDER` in the test
 module is a literal re-ordering of `RELEASE_HARNESSES`; the structural
 guard that keeps the two from drifting apart — full order, length, no
 duplicates, not just a set comparison — lives in
@@ -410,11 +411,11 @@ runaway-harness cutoff case and the timeout-still-records-a-turn case.
 Every harness gets a **named skip** when its binary is missing (D-13). Only
 `kiro` has a verified, side-effect-free "authenticated under THIS scratch
 HOME" probe (`kiro-cli whoami`, the same check the web-ACP lane above uses);
-the other five fall back to a presence-only check — see "Coverage
+the other six fall back to a presence-only check — see "Coverage
 inventory" for why that is a tracked exclusion rather than a silently
 weaker guarantee. Probes live in a `PROBES` dict keyed by harness name, not
-an `if`/`elif` chain inside the test body, so adding a real probe for a
-sixth harness is a one-line addition, not a body rewrite.
+an `if`/`elif` chain inside the test body, so adding a real probe for the
+next harness is a one-line addition, not a body rewrite.
 
 ### Evidence (minimal, pending B4)
 
@@ -463,6 +464,7 @@ machine, not a claim this document makes in advance of it.
 | pi | — | n/a | ✅ `test_harness_matrix_live.py` (mechanical validators; presence-only probe) | 1/O-6 real-auth (`receipts/harness-evidence-2026-09-16`) |
 | opencode (PREVIEW) | — | n/a | ✅ `test_harness_matrix_live.py` (mechanical validators; presence-only probe) | 1 mechanical pass, no model reply (provider limit; see receipt) |
 | grok (PREVIEW) | — | n/a | ✅ `test_harness_matrix_live.py` (mechanical validators; presence-only probe) | 1/O-6 real-auth (`receipts/harness-evidence-2026-09-16`) |
+| antigravity (PREVIEW) | — (not ACP-capable) | n/a | ✅ `test_harness_matrix_live.py` (mechanical validators; presence-only probe) | 0/O-6 |
 
 Tracked exclusions (named here, not silently absent, each with the lane
 that owns closing it):
@@ -493,7 +495,7 @@ that owns closing it):
   `history.sessions.update_persona_hash`, is the right shape once B4's
   validators land).
 - **Per-harness authenticated-availability probes**: only `kiro` has one.
-  The other five harnesses fall back to binary-presence-only, so a present
+  The other six harnesses fall back to binary-presence-only, so a present
   but unauthenticated binary surfaces as a live-run **failure** (budget
   cutoff via `TurnBudgetExceededError`), not a named skip, until each gets
   its own probe. **Owner: this lane (B2)**, a follow-up.

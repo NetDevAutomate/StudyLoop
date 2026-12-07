@@ -15,8 +15,8 @@ When you start a study session with `studyloop study "topic"`, a tmux session is
 |                                          |                  |
 |   Your AI mentor runs here.              |   00:12:34       |
 |   Kiro, Codex, Claude Code,              |   ELAPSED        |
-|   OpenCode, pi, or Grok Build.           |                  |
-|                                          |  ── Activity ──  |
+|   OpenCode, pi, Grok Build, or           |                  |
+|   Antigravity CLI.                       |  ── Activity ──  |
 |   The agent has full terminal access     |  * Closures  win |
 |   and uses Socratic questioning to       |  * Decorators    |
 |   guide your learning.                   |    learning      |

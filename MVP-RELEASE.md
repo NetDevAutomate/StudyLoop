@@ -51,10 +51,13 @@ independently runnable lessons remain preserved on their separate branch.
 | Forgetting | No new distributed forgetting claim | Deleted data may return through legacy sync/restore; no tombstone guarantee |
 | Decisions | Original conversations can inform the agent | No automatic arbitration, source-bound decision acceptance or semantic truth certification |
 
-The mentor-harness contract is six harnesses: Kiro CLI, Codex and Claude Code as
-core; OpenCode, pi and Grok Build as preview. Grok Build was restored to that
+The mentor-harness contract is seven harnesses: Kiro CLI, Codex and Claude Code as
+core; OpenCode, pi, Grok Build and Antigravity CLI as preview. Grok Build was restored to that
 contract after this candidate was cut, so the Capture row above describes its
-exporter only — the launch, install and doctor paths land separately.
+exporter only — the launch, install and doctor paths land separately. Antigravity
+CLI (and its export-only Antigravity Desktop source) joined the contract later
+still, in a separate change this document predates; neither appears in the
+Capture row above.
 
 Only use the legacy sync path where every participant is permitted to receive the
 entire selected database. This candidate is unsuitable for syncing a mixed

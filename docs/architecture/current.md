@@ -1,6 +1,6 @@
 # Current Architecture
 
-> Last updated: 2026-09-03. Reflects the ACP chat-UI feature, Settings → LLM Providers panel, scalable review list, opt-in Obsidian session-memory export, server-side Kokoro TTS (replacing the removed in-browser neural engine), Course Explorer side panel, generation-control honesty (`count_per_source` through `GenerationTask.count`), Explorer tree fingerprint caching, DB/FTS integrity coverage, route-stubbed browser smoke coverage, the active-learning loop (`studyloop now`, `chat-note`, `practice verify`, `recap today`, `mastery`, `/api/now`, adaptive interleaving), the six-harness mentor contract (Kiro, Codex, and Claude Code as core; OpenCode, pi, and Grok Build as preview -- Gemini is a content-generation API provider only, not a mentor, see R-65), and ttyd's full retirement (ADR-0008).
+> Last updated: 2026-09-03. Reflects the ACP chat-UI feature, Settings → LLM Providers panel, scalable review list, opt-in Obsidian session-memory export, server-side Kokoro TTS (replacing the removed in-browser neural engine), Course Explorer side panel, generation-control honesty (`count_per_source` through `GenerationTask.count`), Explorer tree fingerprint caching, DB/FTS integrity coverage, route-stubbed browser smoke coverage, the active-learning loop (`studyloop now`, `chat-note`, `practice verify`, `recap today`, `mastery`, `/api/now`, adaptive interleaving), the seven-harness mentor contract (Kiro, Codex, and Claude Code as core; OpenCode, pi, Grok Build, and Antigravity CLI as preview -- Gemini is a content-generation API provider only, not a mentor, see R-65), and ttyd's full retirement (ADR-0008).
 
 This document describes the system as it works today, using the [C4 model](https://c4model.com/) at three levels of zoom: Context → Container → Component (focused on the ACP chat, Generate, and Review surfaces).
 
@@ -11,8 +11,8 @@ For the planned direction, see [Target Architecture](target.md).
 ## C4 Level 1 — System Context
 
 StudyLoop is single-user and runs primarily on one host. External systems are
-the AI agent CLIs (Kiro, Claude Code, and Codex as core; OpenCode, pi, and Grok
-Build as preview), optional generation providers, and an optional local Kokoro
+the AI agent CLIs (Kiro, Claude Code, and Codex as core; OpenCode, pi, Grok
+Build, and Antigravity CLI as preview), optional generation providers, and an optional local Kokoro
 TTS server.
 
 ```mermaid
@@ -30,6 +30,7 @@ flowchart TB
       OpenCode["OpenCode<br/>(PTY only, preview)"]
       Pi["pi<br/>(PTY only)"]
       Grok["Grok Build<br/>(supports ACP, preview)"]
+      Antigravity["Antigravity CLI<br/>(PTY only, preview)"]
     end
 
     subgraph "Optional generation providers"
@@ -52,6 +53,7 @@ flowchart TB
     StudyLoop -->|"PTY / raw bytes"| OpenCode
     StudyLoop -->|"PTY / raw bytes"| Pi
     StudyLoop -->|"ACP / JSON-RPC<br/>over stdio"| Grok
+    StudyLoop -->|"PTY / raw bytes"| Antigravity
     StudyLoop -.->|"flashcard /<br/>quiz generation"| OpenAI
     StudyLoop -.->|"flashcard /<br/>quiz generation"| OpenRouter
     StudyLoop -.->|"flashcard /<br/>quiz generation"| GeminiAPI
@@ -97,7 +99,7 @@ flowchart TB
       Runtime["SessionRuntime<br/>──────────<br/>Active-session singleton.<br/>Owns the transport.<br/>Forwards events to WS."]
       ACP["ACPTransport<br/>──────────<br/>JSON-RPC over stdio.<br/>session/new,<br/>session/prompt,<br/>session/update,<br/>session/request_permission."]
       PTY["PTYTransport<br/>──────────<br/>Raw bytes,<br/>WINSZ ioctl,<br/>SIGCHLD-driven exit."]
-      Agent["Agent subprocess<br/>──────────<br/>kiro-cli acp / grok agent stdio (ACP) /<br/>claude / codex / opencode / pi / grok (PTY)"]
+      Agent["Agent subprocess<br/>──────────<br/>kiro-cli acp / grok agent stdio (ACP) /<br/>claude / codex / opencode / pi / grok / agy (PTY)"]
     end
 
     subgraph "Local stores"
@@ -899,10 +901,11 @@ flowchart TB
 
 - **The Pomodoro overlay**, OpenDyslexic toggle — orthogonal UI concerns, not part of the session pipeline. (Voice output is now documented in its own C4 L3 component section above.)
 - **The Generate panel implementation details beyond the C4 slice above** — provider-specific prompt tuning and deck-quality judging are documented in [Content Pipeline](../content-pipeline.md).
-- **MCP servers** — see [MCP](../../agents/mcp/README.md). Claude Code, Kiro CLI, Codex, OpenCode and
-  Grok Build register both the session-db and studyloop MCP servers globally (installers._MCP_HARNESSES):
-  the first three via the CLI config installers write, OpenCode via a byte-preserving merge into
-  `~/.config/opencode/opencode.json`'s `mcp` object, and Grok Build via its own `grok mcp add` CLI.
+- **MCP servers** — see [MCP](../../agents/mcp/README.md). Claude Code, Kiro CLI, Codex, OpenCode,
+  Grok Build and Antigravity CLI register both the session-db and studyloop MCP servers globally
+  (installers._MCP_HARNESSES): the first three via the CLI config installers write, OpenCode via a
+  byte-preserving merge into `~/.config/opencode/opencode.json`'s `mcp` object, Grok Build via its
+  own `grok mcp add` CLI, and Antigravity CLI via its own `agy mcp add` CLI.
   OpenCode's per-session adapter (`adapters/opencode.py` → `_strategies.write_mcp_config(fmt="opencode")`)
   additionally writes both servers into the session-local `.opencode/opencode.json`. pi has no MCP
   registration path — its README states "No MCP" by design — and mentors fall back to the

@@ -51,7 +51,7 @@ one file, the archive's FTS read path, the StudyLoop learning tier and the evide
 
 | Layer | Tables / files | Written by | Read by | Label |
 |---|---|---|---|---|
-| Conversation archive | `sessions`, `messages`, `messages_fts` (FTS5) | six per-harness exporters via `session-export`; launchd sweep every 4 h | `session_search`, `session_context`, struggle extraction | SHIPPED |
+| Conversation archive | `sessions`, `messages`, `messages_fts` (FTS5) | seven per-harness exporters via `session-export`; launchd sweep every 4 h | `session_search`, `session_context`, struggle extraction | SHIPPED |
 | Learning tier | `study_progress`, `study_sessions`, `card_reviews`, `parked_topics` (= the backlog), `teach_back_scores`, `study_plans` (cache of the plan Markdown, ADR-0010) | CLI wind-down, `log_topic`/`log_struggle`, web routes | `now` decision engine, review, mastery, backlog board, plan interview | SHIPPED |
 | Evidence tier | 60 `context_*` tables; `context_evidence` sha256-bound, re-verified on every read | `capture_batch` on every export; `memory_propose`/`relate`/`review` | `memory_search`, `memory_assess`, `memory_decide`, `get_concept_context` | SHIPPED |
 | Concept sidecar (v49) | `context_concepts`, `context_concept_fts`, `context_concept_events` — **never shipped**; derived rows in the live DB pending owner-gated `DROP` | was `memory_winddown` | was `memory_recall` | RETIRED |

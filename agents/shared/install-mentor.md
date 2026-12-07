@@ -29,10 +29,11 @@ which claude 2>/dev/null    # Claude Code (core)
 which pi 2>/dev/null        # pi (core)
 which opencode 2>/dev/null  # OpenCode (preview)
 which grok 2>/dev/null      # Grok Build (preview)
+which agy 2>/dev/null       # Antigravity CLI (preview)
 ls ~/.config/studyloop/config.yaml 2>/dev/null && echo "config exists" || echo "config missing"
 ```
 
-**Why this matters**: `studyloop` is installed with `uv`, which creates isolated tool environments. Harness detection is limited to StudyLoop's pre-release contract: Kiro CLI, Codex, Claude Code, OpenCode, pi, and Grok Build. Config detection tells us whether to run `studyloop setup` or skip it.
+**Why this matters**: `studyloop` is installed with `uv`, which creates isolated tool environments. Harness detection is limited to StudyLoop's pre-release contract: Kiro CLI, Codex, Claude Code, OpenCode, pi, Grok Build, and Antigravity CLI. Config detection tells us whether to run `studyloop setup` or skip it.
 
 Summarise findings before proceeding:
 - OS + architecture

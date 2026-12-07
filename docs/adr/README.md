@@ -51,3 +51,4 @@ the code and ask "why on earth is it done this way?" — it gets an ADR, and
 | [0019](0019-bind-address-replaces-lan.md) | `--bind <ip>` replaces `--lan`; second-device access goes over a tunnel or a VPN address | Accepted | 2026-10-22 council pass 3, ruling D7, 3–2 (`db30f9ca`) |
 | [0020](0020-log-topic-partial-result.md) | `log_topic` reports a failed spaced-repetition write as a typed partial result, not an error | Accepted | 2026-10-22 council pass 3, ruling D9.3 (`12f53ab2`) |
 | [0021](0021-experiments-evidence-context-leaves-main.md) | `experiments/evidence_context` leaves `main` for an archive branch | Accepted | 2026-10-22 owner decision on council pass 3 question D8; archive refs withdrawn 2026-10-23 (amendment), tree preserved at `6c9571c8` on `main` |
+| [0022](0022-antigravity-cli-harness.md) | Antigravity CLI joins the release harness set as a preview adapter; Desktop ships export-only and unverified | Accepted | `antigravity-cli-harness` |

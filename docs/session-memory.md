@@ -22,8 +22,9 @@ session-export
 session-query list --since last-7-days
 ```
 
-The importer accepts `claude`, `codex`, `grok`, `kiro`, `kirocrew`, `opencode` and
-`pi` as `--sources` values. For example, `session-export --sources codex --sources claude`.
+The importer accepts `antigravity`, `antigravity_desktop`, `claude`, `codex`, `grok`,
+`kiro`, `kirocrew`, `opencode` and `pi` as `--sources` values. For example,
+`session-export --sources codex --sources claude`.
 The `pi` importer also handles supported oh-my-pi archives. `kirocrew` is an
 export-only source: KiroCrew's own transcripts (`~/.kiro/crew/sessions/*.jsonl`,
 or `$KIROCREW_HOME/sessions/`, with compacted turns merged back from its
@@ -53,16 +54,28 @@ sources.
 Grok Build import reads local `chat_history.jsonl` files with sibling
 `summary.json` under `~/.grok/sessions/`, or the configured `GROK_HOME` sessions
 directory. `session-export --grok-only` imports those files. Grok Build is also a
-preview mentor harness alongside OpenCode and pi; the installer writes a
+preview mentor harness alongside OpenCode and Antigravity CLI; the installer writes a
 `SessionEnd` hook to `~/.grok/hooks/studyloop.json` (or `$GROK_HOME/hooks/`) that
 runs that export when a session ends and skips a subagent's own teardown. Choosing a
 Grok model through a gateway does not identify a conversation archive.
+
+Antigravity CLI import reads `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`,
+one file per conversation; `session-export --antigravity-only` imports those files, with
+`conversation_summaries.db` consulted (read-only) for each conversation's project path and
+title. A separate, export-only source, `antigravity_desktop`, reads the same transcript shape
+under `~/.gemini/antigravity` — Antigravity Desktop, a different application from the CLI.
+`session-export --antigravity-desktop-only` imports it, but this reader has never been run
+against a real Desktop install: it is built and tested only against the documented on-disk
+layout. Desktop is also reported to sometimes leave a conversation's transcript empty; an
+empty transcript is simply counted `empty`, not treated as an import failure, and cannot be
+recovered. Antigravity IDE is a third, separate store that neither source reads.
 
 Doctor checks executable, skill and hook configuration. A passing wiring check
 does not prove the most recent session was exported. Verify a known recent
 conversation with `session-query`. Desktop coverage depends on discoverable local
 transcripts and the application's hook behaviour; consumer Claude Desktop is
-not covered by the Claude Code integration.
+not covered by the Claude Code integration, and Antigravity Desktop coverage
+is unverified for the reasons above.
 
 ## Recover missing conversations
 

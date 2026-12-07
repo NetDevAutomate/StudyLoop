@@ -5,7 +5,7 @@
 > disagreed with the code, the code won — the disagreements are listed in
 > [What changed since the previous version](#what-changed-since-the-previous-version).
 
-**TL;DR:** pi is a JSONL-on-disk coding agent and one of StudyLoop's six supported
+**TL;DR:** pi is a JSONL-on-disk coding agent and one of StudyLoop's seven supported
 harnesses (core tier since 2026-09-16). Its sessions live as one `.jsonl` file per session under
 `~/.pi/agent/sessions/`; `PiFamilyExporter` walks that tree and upserts into
 `sessions.db`; the installer links pi's `AGENTS.md` **and** a native
@@ -15,7 +15,7 @@ extension owns that export and naming the manual command for when the learner
 asks or the hook is reported missing; `studyloop doctor` checks both.
 
 Supported harnesses are exactly Kiro CLI, Codex, Claude Code, pi (core) and OpenCode,
-Grok Build (preview) — `packages/studyloop/src/studyloop/harnesses.py`. No
+Grok Build, Antigravity CLI (preview) — `packages/studyloop/src/studyloop/harnesses.py`. No
 pi-family fork is a supported harness: there is one pi exporter, one pi installer
 target and one `pi` session source, and nothing else in the pi family exists
 anywhere in the tree.
@@ -56,7 +56,7 @@ C4Context
   System(studyloop, "StudyLoop", "Local-first study toolkit. Session orchestration, review, spaced repetition, struggle detection.")
 
   System_Ext(pi_cli, "pi CLI", "Core harness. Stores JSONL sessions under ~/.pi/agent/sessions/")
-  System_Ext(other_agents, "Other supported harnesses", "Kiro CLI, Codex, Claude Code, OpenCode, Grok Build")
+  System_Ext(other_agents, "Other supported harnesses", "Kiro CLI, Codex, Claude Code, OpenCode, Grok Build, Antigravity CLI")
 
   Rel(learner, studyloop, "studyloop study / session-export / studyloop doctor")
   Rel(learner, pi_cli, "Coding and mentor sessions")
@@ -180,8 +180,9 @@ EXPORTERS = {
 }
 ```
 
-Note `EXPORTERS["pi"]` is an **instance**, not a class, unlike its five peers
-which are constructed in place.
+Note `EXPORTERS["pi"]` is an **instance**, not a class, unlike its other peers
+which are constructed in place — this snippet predates Antigravity CLI's
+exporter registration; see `exporters/__init__.py` for the current literal.
 
 ---
 
@@ -224,7 +225,7 @@ discovers directly (`installers.py:102-117`).
 
 There is **no `_AGENT_CHOICES` literal**. It is derived:
 `_AGENT_CHOICES = RELEASE_HARNESSES` (`installers.py:141`), so the installable set
-follows `harnesses.py` and cannot drift from the supported six.
+follows `harnesses.py` and cannot drift from the supported seven.
 
 ### Launch path — mentor sessions load StudyLoop's extension and no other
 
@@ -274,6 +275,7 @@ How that compares across the supported harnesses, as wired in `installers.py`
 | OpenCode | plugin `~/.config/opencode/plugins/studyloop-session-export.js` | `~/.config/opencode/session-db.md` |
 | pi | extension `~/.pi/agent/extensions/studyloop-session-export.ts` | `~/.pi/agent/session-db.md` |
 | Grok Build (preview) | global `$GROK_HOME/hooks/studyloop.json` `SessionEnd` hook | `$GROK_HOME/rules/session-db.md` |
+| Antigravity CLI (preview) | none — `agy` exposes no lifecycle-hook surface | none — the reminder lives in the per-session `AGENTS.md` the launcher writes |
 
 ```mermaid
 sequenceDiagram
@@ -325,8 +327,8 @@ session-export --sources pi kiro
 session-export
 ```
 
-`--pi-only` is declared at `export_sessions.py:366-368`; `pi` is one of the six
-values in `SOURCE_CHOICES` (`:163-170`) and one of the six keys in the `only_flags`
+`--pi-only` is declared at `export_sessions.py:366-368`; `pi` is one of the seven
+values in `SOURCE_CHOICES` (`:163-170`) and one of the seven keys in the `only_flags`
 map (`:457-464`). The `--*-only` flags are mutually exclusive — more than one
 raises `typer.BadParameter` (`:465-467`).
 
@@ -389,7 +391,7 @@ claims in it are contradicted by the code as it stands:
 | Incremental detection uses the file's on-disk `mtime` | `updated_at` comparison only (last message timestamp, else header) — `exporters/pi.py:278-293`; `mtime` appears nowhere in the module |
 | A missing header timestamp falls back to "first message timestamp, then file `mtime`, then `None`" | `_header_timestamp` returns `None`; `created_at`/`updated_at` fall back to the first/last **message** timestamp. No `mtime` fallback exists |
 | `PiFamilyExporter` is "instantiated twice", once per pi-family source name | one instance, `PiExporter = PiFamilyExporter("pi", PI_SESSIONS)` (`exporters/pi.py:316`), registered as `EXPORTERS["pi"]` |
-| `_AGENT_CHOICES` is a hard-coded nine-name literal | `_AGENT_CHOICES = RELEASE_HARNESSES` (`installers.py:141`) — derived, six values |
+| `_AGENT_CHOICES` is a hard-coded nine-name literal | `_AGENT_CHOICES = RELEASE_HARNESSES` (`installers.py:141`) — derived, seven values |
 | Detection is "directory presence: if `~/.pi` exists" | `shutil.which("pi") or (_HOME / ".pi").is_dir()` (`installers.py:484`) |
 | The installer creates one symlink (AGENTS.md) | two symlinks — AGENTS.md **and** the session-end extension (`installers.py:84-90`) — plus the shared `~/.agents` links |
 | The export path is a steering mandate only, "the same as" two other harnesses (one of them since retired from the harness set) | pi's primary path is its native extension; the mandate is the second path. See the per-harness table above |

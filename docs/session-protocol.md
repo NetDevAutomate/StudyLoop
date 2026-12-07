@@ -3,7 +3,7 @@
 Every study session — across all agents and platforms — follows this protocol. It's designed to support AuDHD brains through context-switching, energy management, and structured closure.
 
 !!! tip "This is the shared protocol"
-    All agents (Kiro CLI, Codex, Claude Code, OpenCode, pi, and Grok Build) use the same session flow. The source of truth lives in `agents/shared/session-protocol.md`.
+    All agents (Kiro CLI, Codex, Claude Code, OpenCode, pi, Grok Build, and Antigravity CLI) use the same session flow. The source of truth lives in `agents/shared/session-protocol.md`.
 
 !!! note "Transport-agnostic"
     The protocol is identical whether the session runs over PTY (terminal-style, all agents) or ACP (structured JSON-RPC, Kiro and Grok Build today). Only the *delivery mechanism* for the persona text differs:

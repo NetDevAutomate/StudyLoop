@@ -14,7 +14,7 @@
       "id": "harnesses",
       "type": "external",
       "label": "Coding-agent harnesses",
-      "sublabel": "six exporters, one per harness",
+      "sublabel": "seven exporters, one per harness",
       "pos": [
         40,
         300

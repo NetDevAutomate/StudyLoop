@@ -29,5 +29,5 @@ just preflight
 - Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1).
 - Security concerns go through [GitHub's private advisory form](https://github.com/NetDevAutomate/StudyLoop/security/advisories/new), never a public issue.
 
-StudyLoop is a pre-1.0 pre-release with six first-party mentor harnesses (Kiro CLI, Codex, Claude Code and pi are
-core; OpenCode and Grok Build are preview). Proposals for another harness start with an issue, not a pull request.
+StudyLoop is a pre-1.0 pre-release with seven first-party mentor harnesses (Kiro CLI, Codex, Claude Code and pi are
+core; OpenCode, Grok Build and Antigravity CLI are preview). Proposals for another harness start with an issue, not a pull request.

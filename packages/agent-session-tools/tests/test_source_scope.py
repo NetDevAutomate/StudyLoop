@@ -106,8 +106,10 @@ def _raw_session_count(path: Path) -> int:
 
 
 class TestSupportedSources:
-    def test_is_the_six_harnesses_plus_export_only_and_first_party_labels(self):
+    def test_is_the_seven_harnesses_plus_export_only_and_first_party_labels(self):
         assert SUPPORTED_SOURCES == {
+            "antigravity_cli",
+            "antigravity_desktop",
             "claude_code",
             "codex",
             "grok",
@@ -122,6 +124,8 @@ class TestSupportedSources:
         # tutor_checkpoint writes it live; no exporter declares it.
         assert FIRST_PARTY_SOURCES == {"study_mentor"}
         assert SUPPORTED_SOURCES - FIRST_PARTY_SOURCES == {
+            "antigravity_cli",
+            "antigravity_desktop",
             "claude_code",
             "codex",
             "grok",
@@ -131,14 +135,16 @@ class TestSupportedSources:
             "pi",
         }
 
-    def test_kirocrew_is_export_only_not_a_harness(self):
-        # An exporter declares it, so it is admitted; no harness launches it, so
-        # it is outside the six-harness ruling. The parity guard in
-        # packages/studyloop/tests/test_adapter_parity.py binds this literal to
-        # the harness contract's copy.
-        assert EXPORT_ONLY_SOURCES == {"kirocrew"}
+    def test_kirocrew_and_antigravity_desktop_are_export_only_not_a_harness(self):
+        # An exporter declares each, so both are admitted; no harness launches
+        # either, so both sit outside the seven-harness ruling. The parity
+        # guard in packages/studyloop/tests/test_adapter_parity.py binds this
+        # literal to the harness contract's copy.
+        assert EXPORT_ONLY_SOURCES == {"kirocrew", "antigravity_desktop"}
         assert is_supported("kirocrew")
+        assert is_supported("antigravity_desktop")
         assert SUPPORTED_SOURCES - FIRST_PARTY_SOURCES - EXPORT_ONLY_SOURCES == {
+            "antigravity_cli",
             "claude_code",
             "codex",
             "grok",

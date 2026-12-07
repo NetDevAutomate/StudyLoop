@@ -311,6 +311,20 @@ class PTYTransport:
             # CHILD
             try:
                 os.chdir(config.cwd)
+                # PWD must be set to the LITERAL cwd spelling, not left as
+                # whatever stale value this process inherited (or absent).
+                # getcwd()/os.getcwd() always resolves symlinks; a shell
+                # (and Go's os.Getwd(), which agy's own trust check almost
+                # certainly uses -- confirmed live against the real binary)
+                # instead trusts an inherited $PWD verbatim whenever it
+                # stats to the same directory as the real cwd. Without this,
+                # a session dir reached through any symlinked path
+                # component (macOS's /tmp -> /private/tmp is the common
+                # case) reports a DIFFERENT cwd spelling than the one
+                # adapters/antigravity.py embedded into
+                # --settings trustedWorkspaces, and the trust prompt the
+                # adapter exists to suppress resurfaces.
+                env["PWD"] = str(config.cwd)
                 # execvpe so binary_path resolution is honoured but PATH
                 # still works for anything the agent may spawn.
                 os.execvpe(argv[0], argv, env)

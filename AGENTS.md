@@ -12,7 +12,7 @@ what Codex, Grok Build and pi read; Codex and Grok Build have no tracked definit
 ## What this repository is
 
 A `uv` workspace: `packages/studyloop` (CLI, web dashboard, MCP server) and `packages/agent-session-tools`
-(session export, search and maintenance). Mentor definitions for the six harnesses live under `agents/`.
+(session export, search and maintenance). Mentor definitions for the seven harnesses live under `agents/`.
 Start with [CONTRIBUTING.md](CONTRIBUTING.md), then the `docs/contributor-*.md` set (code map, testing,
 conventions, harnesses and agents, changelog, pull requests).
 

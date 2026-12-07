@@ -792,8 +792,8 @@ studyloop syncs `.md`, `.pdf`, and `.txt` files. It skips:
 `session-export --obsidian` writes one Markdown note per AI coding session into
 `<vault>/AgentMemory/`, in addition to the SQLite export. This is **opt-in** and
 shared across the supported harnesses — Kiro CLI, Codex, Claude Code, OpenCode,
-pi, and Grok Build all flow into the same folder, keeping curated study notes
-untouched.
+pi, Grok Build, and Antigravity CLI all flow into the same folder, keeping
+curated study notes untouched.
 
 Each note carries Dataview-ready frontmatter so vault dashboards pick them up:
 
@@ -1061,7 +1061,8 @@ studyloop doctor --json
 If you're using an AI coding assistant, the **install-mentor agent** can guide you through the entire setup process conversationally. It automatically detects your environment, installs packages, runs `studyloop doctor`, and fixes issues.
 
 The prompt lives at `agents/shared/install-mentor.md` and is intended for the
-supported harnesses: Kiro CLI, Codex, Claude Code, OpenCode, pi, and Grok Build.
+supported harnesses: Kiro CLI, Codex, Claude Code, OpenCode, pi, Grok Build, and
+Antigravity CLI.
 
 For example, in Claude Code or Codex:
 ```
@@ -1134,6 +1135,8 @@ Check that the AI tool's data directory exists:
 - OpenCode: `~/.local/share/opencode/storage/`
 - pi: `~/.pi/agent/sessions/`
 - Grok Build: `~/.grok/sessions/`, searched recursively for `chat_history.jsonl`, or `$GROK_HOME/sessions/`
+- Antigravity CLI: `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
+- Antigravity Desktop: `~/.gemini/antigravity/brain/...`, the same layout as the CLI — export-only, and unverified against a real Desktop install (see [Agent Installation § Antigravity CLI](agent-install.md#antigravity-cli))
 
 For pi or OpenCode, run `studyloop doctor --category agents` first, then use the
 general [Troubleshooting](troubleshooting.md) guide with the harness's own CLI

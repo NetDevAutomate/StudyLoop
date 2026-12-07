@@ -162,7 +162,8 @@ def list_cmd(
             "--source",
             help=(
                 "Filter by source (kiro_cli, codex, claude_code, opencode, pi, "
-                "or grok); a retired source is hidden unless named here"
+                "grok, or antigravity_cli); a retired source is hidden unless "
+                "named here"
             ),
         ),
     ] = None,

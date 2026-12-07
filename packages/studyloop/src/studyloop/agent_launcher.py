@@ -29,6 +29,7 @@ from pathlib import Path
 
 from studyloop.adapters._protocol import AgentAdapter
 from studyloop.adapters._strategies import cli_flag_setup as _claude_setup
+from studyloop.adapters.antigravity import _antigravity_launch, _antigravity_setup
 from studyloop.adapters.claude import _claude_launch
 from studyloop.adapters.codex import _codex_launch, _codex_setup
 from studyloop.adapters.grok import _grok_launch, _grok_setup
@@ -46,6 +47,8 @@ __all__ = [
     "KIRO_AGENT_NAME",
     "PERSONA_DIR",
     "AgentAdapter",
+    "_antigravity_launch",
+    "_antigravity_setup",
     "_claude_launch",
     "_claude_setup",
     "_codex_launch",

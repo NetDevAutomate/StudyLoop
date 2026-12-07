@@ -164,6 +164,26 @@ def _text_hook_result(tool: str, path, command: str) -> CheckResult:
     )
 
 
+def _antigravity_hook_result() -> CheckResult:
+    """Antigravity has no lifecycle-hook surface at all (``agy`` exposes none
+    to install into), unlike every other detected harness. This is a
+    documented N/A, not a silent gap: the row says so explicitly and names
+    ``studyloop install sweep`` as the scheduled-export mitigation.
+    """
+    return CheckResult(
+        category="harness",
+        name="session_export_hook_antigravity",
+        status="info",
+        message=(
+            "antigravity: no automatic session-export hook is possible "
+            "(agy exposes no lifecycle-hook surface); use "
+            "`studyloop install sweep` for scheduled export instead"
+        ),
+        fix_command="studyloop install sweep",
+        fix_note="schedules session-export so antigravity sessions are still captured",
+    )
+
+
 def _kiro_stop_commands(data: object) -> list[str]:
     """Stop-hook command strings from either Kiro agent schema.
 
@@ -405,6 +425,8 @@ def check_harness_export() -> list[CheckResult]:
                     '"--pi-only"',
                 )
             )
+        elif tool == "antigravity":
+            results.append(_antigravity_hook_result())
     if (sweep := _sweep_result()) is not None:
         results.append(sweep)
     return results

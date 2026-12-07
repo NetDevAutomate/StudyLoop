@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph "Agent CLIs"
       ACPAgents["ACP-capable agents<br/>(Kiro, Grok Build)"]
-      PTYAgents["PTY-only agents<br/>(Claude, Codex,<br/>OpenCode, pi)"]
+      PTYAgents["PTY-only agents<br/>(Claude, Codex,<br/>OpenCode, pi,<br/>Antigravity CLI)"]
     end
 
     Learner -->|"primary path"| StudyLoop

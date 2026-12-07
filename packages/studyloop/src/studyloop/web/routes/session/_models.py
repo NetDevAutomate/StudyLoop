@@ -67,6 +67,7 @@ _AGENT_INSTALL_HINTS: dict[str, str] = {
     "opencode": "Install OpenCode: https://opencode.ai/docs/install",
     "pi": "Install pi: npm install -g @mariozechner/pi-coding-agent",
     "grok": "Install Grok Build: curl -fsSL https://x.ai/cli/install.sh | bash",
+    "antigravity": "Install Antigravity CLI (binary: agy): https://antigravity.google/docs/cli",
 }
 
 

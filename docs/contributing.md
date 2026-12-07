@@ -94,8 +94,8 @@ Code-level naming, OpenSpec changes and ADRs: [Conventions](contributor-conventi
 ## Making changes
 
 Small fix: open the PR directly. Behaviour or design change: an issue first, then a proposal under
-`openspec/changes/`. Six mentor harnesses are first-party: Kiro CLI, Codex, Claude Code and pi are
-core; OpenCode and Grok Build are preview (F4); everything else is out of scope until an issue
+`openspec/changes/`. Seven mentor harnesses are first-party: Kiro CLI, Codex, Claude Code and pi are
+core; OpenCode, Grok Build and Antigravity CLI are preview (F4); everything else is out of scope until an issue
 defines it, and a new harness is declined unless that issue defines all seven items — persona
 mechanism, launch and resume commands, session store, exporter, health check, failure behaviour, a
 live acceptance path (F2; [Harnesses and Agents](contributor-harnesses-agents.md)). Then pick the

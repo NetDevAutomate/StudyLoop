@@ -2,8 +2,8 @@
 
 Exposes session database as MCP tools via stdio transport.
 Any MCP-compatible admitted harness (Claude Code, Codex, Grok Build, Kiro CLI,
-OpenCode, or pi) can search, browse, and retrieve session context through this
-server.
+OpenCode, pi, or Antigravity CLI) can search, browse, and retrieve session
+context through this server.
 
 Usage:
     session-db-mcp              # Start the server (stdio)
@@ -353,8 +353,8 @@ def _create_server() -> FastMCP:
                 operator or ``fts:`` prefix).
             limit: Maximum rows to return (default 10)
             source: Filter by tool source (claude_code, codex, grok, kiro_cli,
-                kirocrew, opencode, pi). Legacy sources are hidden unless named
-                explicitly.
+                kirocrew, opencode, pi, antigravity_cli, antigravity_desktop).
+                Legacy sources are hidden unless named explicitly.
             project: Filter by project name or full path with configured project aliases
             exclude_message_ids: ``message_id`` values to skip -- pass back the
                 ids of messages already seen to page past them.

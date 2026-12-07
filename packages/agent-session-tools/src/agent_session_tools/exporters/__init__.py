@@ -1,5 +1,8 @@
 """Modular session exporters for different AI tools."""
 
+from pathlib import Path
+
+from .antigravity import AntigravityExporter
 from .base import ExportStats, SessionExporter, commit_batch
 from .claude import ClaudeCodeExporter
 from .codex import CodexExporter
@@ -13,6 +16,7 @@ __all__ = [
     "ExportStats",
     "SessionExporter",
     "commit_batch",
+    "AntigravityExporter",
     "ClaudeCodeExporter",
     "CodexExporter",
     "GrokExporter",
@@ -24,9 +28,15 @@ __all__ = [
 ]
 
 # Registry of available exporters. Keys are the ``--sources`` names; every key
-# is a release harness except ``kirocrew``, an export-only source (see
-# ``sources.EXPORT_ONLY_SOURCES``).
+# is a release harness except ``kirocrew`` and ``antigravity_desktop``, both
+# export-only sources (see ``sources.EXPORT_ONLY_SOURCES``).
 EXPORTERS = {
+    "antigravity": AntigravityExporter(
+        "antigravity_cli", Path.home() / ".gemini" / "antigravity-cli"
+    ),
+    "antigravity_desktop": AntigravityExporter(
+        "antigravity_desktop", Path.home() / ".gemini" / "antigravity"
+    ),
     "claude": ClaudeCodeExporter(),
     "codex": CodexExporter(),
     "grok": GrokExporter(),
