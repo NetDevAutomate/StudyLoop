@@ -8,7 +8,7 @@ account's default model — excluded from the count, not counted as approval or 
 orchestrator ruling arbitrating the council's APPROVE-WITH-CHANGES answers against a live
 terminal probe of `agy` 1.5.25, and Andy Taylor (owner), who both requested the change and
 overrode the council's unanimous recommendation to defer Antigravity Desktop entirely. ·
-**Change:** `openspec/changes/antigravity-cli-harness`.
+**Change:** `openspec/changes/archive/2026-12-07-antigravity-cli-harness`.
 
 ## Context
 
