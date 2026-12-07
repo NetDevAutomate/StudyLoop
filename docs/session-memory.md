@@ -51,6 +51,18 @@ nothing is reported as `empty` and changes no stored message. One failing batch
 is recorded in the `errors` count and does not stop the remaining batches or
 sources.
 
+The position-stamping scheme above is specific to kiro-cli's legacy sqlite
+store (`~/Library/Application Support/kiro-cli/data.sqlite3`), which has no
+native per-turn id. kiro-cli 3.x keeps sessions in `~/.kiro/sessions/cli/`
+instead (one `<uuid>.json` + `<uuid>.jsonl` pair per session); the `kiro`
+importer reads both stores under one source. The directory store's own
+`message_id` is already a stable key, so its messages need no position
+stamp or twin reconciliation. A directory-store session already exported by
+KiroCrew (`agent_name` starting `kirocrew`, or `cwd` under `~/.kiro/crew/`)
+is skipped to avoid a duplicate of what the `kirocrew` source already holds;
+if the very same conversation id somehow exists in both kiro-cli stores, the
+sqlite copy wins and the directory-store entry is skipped rather than merged.
+
 Grok Build import reads local `chat_history.jsonl` files with sibling
 `summary.json` under `~/.grok/sessions/`, or the configured `GROK_HOME` sessions
 directory. `session-export --grok-only` imports those files. Grok Build is also a

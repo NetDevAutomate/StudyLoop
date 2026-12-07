@@ -1,0 +1,2 @@
+{"version": "v1", "kind": "Prompt", "data": {"message_id": "msg-user-0001", "content": [{"kind": "text", "data": "Automated KiroCrew task prompt (synthetic)."}], "meta": {"timestamp": 1790000200}}}
+{"version": "v1", "kind": "AssistantMessage", "data": {"message_id": "msg-asst-0001", "content": [{"kind": "text", "data": {"modelId": "claude-haiku-4.5", "text": "Automated reply (synthetic).", "signature": null, "redactedContent": []}}]}}

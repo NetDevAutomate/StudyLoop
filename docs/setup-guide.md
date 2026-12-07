@@ -1129,7 +1129,10 @@ global launcher.
 
 Check that the AI tool's data directory exists:
 - Claude Code: `~/.claude/projects/`
-- Kiro CLI: `~/Library/Application Support/kiro-cli/data.sqlite3` (macOS)
+- Kiro CLI: `~/Library/Application Support/kiro-cli/data.sqlite3` (macOS, older kiro-cli) and
+  `~/.kiro/sessions/cli/` (kiro-cli 3.x, one `<uuid>.json` + `<uuid>.jsonl` per session); both
+  are read under the same `kiro` source, and a directory-store session already exported by
+  KiroCrew (see below) is skipped there to avoid a duplicate
 - KiroCrew: `~/.kiro/crew/sessions/` (or `$KIROCREW_HOME/sessions/`); only transcripts with conversation rows are stored, cron stubs count as `empty`
 - Codex CLI: exported from Codex transcript storage if present on this machine
 - OpenCode: `~/.local/share/opencode/storage/`

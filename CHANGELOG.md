@@ -249,6 +249,18 @@ experience may change before `1.0.0`.
 
 ### Fixed
 
+- `session-export` now imports kiro-cli 3.x sessions again. kiro-cli moved from a sqlite
+  database (`~/Library/Application Support/kiro-cli/data.sqlite3`) to one `<uuid>.json` +
+  `<uuid>.jsonl` pair per session under `~/.kiro/sessions/cli/`, and the Kiro importer kept
+  reading only the sqlite tables, so every session after the switch was silently never captured
+  (a learner's daily-driver harness went 22 days without a single exported message before this
+  was noticed, issue #49). The importer now reads both stores under the one `kiro` source: a
+  session's `Prompt` text becomes a user message, an `AssistantMessage`'s `text` blocks become
+  the assistant's reply (joined in order when there is more than one; its hidden `thinking` is
+  never exported), and `toolUse`/`ToolResults` records contribute tool-call evidence rather than
+  conversation text. A session already exported by KiroCrew's own transcript store is skipped
+  here so it is not imported twice, and `studyloop doctor`'s `export_freshness` row no longer
+  carries the special-case probe this gap needed; its per-harness age listing stays.
 - A `session-sync` connection no longer dies when this side runs a long local operation. The
   client now writes a heartbeat frame every 15 s for the life of the connection (the mirror of
   the server's heartbeat during an operation), the server reads past those frames, and a
@@ -785,10 +797,9 @@ experience may change before `1.0.0`.
   - The xTiles row says whether the wind-down skill is installed and which
     harnesses register an `xtiles` MCP server; the offer can only appear in a
     session connected to one.
-  - A stale `export_freshness` row lists every harness's own age, and says so
-    when kiro-cli's session store (`~/.kiro/sessions/cli/`) has moved on while
-    Kiro exports have not: kiro-cli 2.x keeps sessions there and the exporter
-    does not read it yet (#49).
+  - A stale `export_freshness` row lists every harness's own age, instead of
+    naming only the newest message across every harness (which hid a 22-day
+    Kiro gap behind Codex's fresher one).
   - The Kokoro model-files row appears only for `tts.backend: kokoro`, the one
     backend that reads them, and says they download on first use.
   - "Obsidian export disabled" says it means the session-memory export

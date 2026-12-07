@@ -463,7 +463,9 @@ class TestFreshnessNamesTheStaleHarness:
     """The row said "newest exported message is 48 h old": the newest across ALL
     harnesses. That hid that Kiro, the harness in daily use, had exported nothing
     for 22 days, because kiro-cli moved its sessions to ~/.kiro/sessions/cli/,
-    which the exporter does not read (reported 2026-09-27)."""
+    which the exporter did not read at the time (reported 2026-09-27; fixed by
+    issue #49 -- the exporter now reads that store, so the extra probe this
+    class used to also cover was retired)."""
 
     NOW = datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
 
@@ -476,39 +478,6 @@ class TestFreshnessNamesTheStaleHarness:
                 "pi": self.NOW - timedelta(days=11),
             },
         )
-        result = exporter.check_export_freshness(
-            db, now=self.NOW, kiro_sessions_dir=tmp_path / "absent"
-        )
+        result = exporter.check_export_freshness(db, now=self.NOW)
         assert result.status == "warn"
         assert "codex 2 d, pi 11 d, kiro_cli 22 d" in result.message
-
-    def test_kiro_sessions_the_exporter_cannot_read_warn_even_when_another_is_fresh(
-        self, tmp_path: Path
-    ) -> None:
-        db = _db_by_source(
-            tmp_path / "s.db",
-            {"codex": self.NOW - timedelta(hours=1), "kiro_cli": self.NOW - timedelta(days=22)},
-        )
-        store = tmp_path / "cli"
-        store.mkdir()
-        (store / "a.jsonl").write_text("{}\n")
-        stamp = (self.NOW - timedelta(hours=1)).timestamp()
-        os.utime(store, (stamp, stamp))
-
-        result = exporter.check_export_freshness(db, now=self.NOW, kiro_sessions_dir=store)
-        assert result.status == "warn"
-        assert str(store) in result.message
-        assert "does not read" in result.message
-        assert "kiro_cli 22 d" in result.message
-
-    def test_a_kiro_store_older_than_the_last_kiro_export_says_nothing(
-        self, tmp_path: Path
-    ) -> None:
-        db = _db_by_source(tmp_path / "s.db", {"kiro_cli": self.NOW - timedelta(hours=2)})
-        store = tmp_path / "cli"
-        store.mkdir()
-        stamp = (self.NOW - timedelta(days=3)).timestamp()
-        os.utime(store, (stamp, stamp))
-
-        result = exporter.check_export_freshness(db, now=self.NOW, kiro_sessions_dir=store)
-        assert result.status == "pass"

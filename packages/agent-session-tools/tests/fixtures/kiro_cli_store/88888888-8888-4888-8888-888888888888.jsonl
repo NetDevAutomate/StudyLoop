@@ -1,0 +1,2 @@
+{"version": "v1", "kind": "Prompt", "data": {"message_id": "msg-user-0001", "content": [{"kind": "text", "data": "sidecar fixture prompt (synthetic)"}], "meta": {"timestamp": 1790000600}}}
+{"version": "v1", "kind": "AssistantMessage", "data": {"message_id": "msg-asst-0001", "content": [{"kind": "text", "data": {"modelId": "auto", "text": "sidecar fixture reply (synthetic)", "signature": null, "redactedContent": []}}]}}

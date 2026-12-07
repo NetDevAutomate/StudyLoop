@@ -382,6 +382,122 @@ def kiro_turn(
                     )
 
 
+def _kiro_tool_target(tool_kind: Any) -> str | None:
+    """``BuiltIn.<Name>`` or ``Mcp.<server>/<tool>`` from a directory-store
+    ``ToolResults`` entry's ``tool.kind``, or ``None`` when unrecognised."""
+    if not isinstance(tool_kind, dict):
+        return None
+    builtin = tool_kind.get("BuiltIn")
+    if isinstance(builtin, dict) and builtin:
+        return "BuiltIn." + next(iter(builtin))
+    mcp = tool_kind.get("Mcp")
+    if isinstance(mcp, dict):
+        server = mcp.get("serverName")
+        tool_name = mcp.get("toolName")
+        if isinstance(server, str) and isinstance(tool_name, str):
+            return f"Mcp.{server}/{tool_name}"
+    return None
+
+
+def kiro_store_record(collector: NativeCollector, record: dict, line: int) -> None:
+    """Native-evidence walker for kiro-cli's directory session store (#49).
+
+    One JSONL record per call: ``{"version": "v1", "kind": ..., "data": {...}}``
+    -- a different on-disk shape from the legacy sqlite history that
+    :func:`kiro_entry`/:func:`kiro_turn` read, which this never touches. A
+    ``version`` other than ``"v1"``, or a content item whose ``kind`` this does
+    not recognise, is ignored here; the exporter itself decides whether that is
+    fatal for the session.
+
+    ``toolUse`` is captured from the ``AssistantMessage`` that carries it
+    (``name``/``input`` are already inline there); the paired ``ToolResults``
+    record carries only a bare ``toolUseId``, so its tool name comes from the
+    parallel ``results`` map, keyed by that same ``toolUseId``.
+    """
+    if record.get("version") != "v1":
+        return
+    data = record.get("data")
+    if not isinstance(data, dict):
+        return
+    kind = record.get("kind")
+    message_id = data.get("message_id")
+    pointer = f"line/{line}/data"
+    if kind == "Prompt":
+        content = data.get("content")
+        if not isinstance(content, list):
+            return
+        from .kiro import _epoch_s_to_iso
+
+        meta = data.get("meta")
+        timestamp = (
+            _epoch_s_to_iso(meta.get("timestamp")) if isinstance(meta, dict) else None
+        )
+        for index, item in enumerate(content):
+            if (
+                isinstance(item, dict)
+                and item.get("kind") == "text"
+                and isinstance(item.get("data"), str)
+            ):
+                collector.conversation(
+                    item["data"],
+                    role="user",
+                    key=collector.key(record, message_id) + f"/{index}",
+                    pointer=f"{pointer}/content/{index}",
+                    timestamp=timestamp,
+                )
+        return
+    if kind == "AssistantMessage":
+        content = data.get("content")
+        if not isinstance(content, list):
+            return
+        for index, item in enumerate(content):
+            if not isinstance(item, dict):
+                continue
+            item_kind = item.get("kind")
+            item_data = item.get("data")
+            if item_kind == "text" and isinstance(item_data, dict):
+                collector.conversation(
+                    item_data.get("text"),
+                    role="assistant",
+                    key=collector.key(record, message_id) + f"/{index}",
+                    pointer=f"{pointer}/content/{index}",
+                    timestamp=None,
+                )
+            elif item_kind == "toolUse" and isinstance(item_data, dict):
+                call_id = item_data.get("toolUseId")
+                collector.add(
+                    _body(
+                        {"name": item_data.get("name"), "input": item_data.get("input")}
+                    ),
+                    key=collector.key(item_data, call_id) + "/invocation",
+                    kind="toolUse",
+                    pointer=f"{pointer}/content/{index}",
+                    origin=Origin.UNKNOWN,
+                    call_id=call_id,
+                )
+            # "thinking" is hidden model reasoning and is never captured.
+        return
+    if kind == "ToolResults":
+        results = data.get("results")
+        if not isinstance(results, dict):
+            return
+        for call_id, entry in results.items():
+            if not isinstance(entry, dict):
+                continue
+            tool_value = entry.get("tool")
+            tool = tool_value if isinstance(tool_value, dict) else {}
+            target = _kiro_tool_target(tool.get("kind"))
+            collector.add(
+                _body(entry.get("result")),
+                key=collector.key(entry, call_id) + "/result",
+                kind="ToolResults",
+                pointer=f"{pointer}/results/{call_id}",
+                origin=Origin.TOOL_RESULT,
+                call_id=call_id,
+                target=target,
+            )
+
+
 def kiro_entry(collector: NativeCollector, entry: Any, index: int) -> None:
     pointer = f"history/{index}"
     if isinstance(entry, list):

@@ -122,6 +122,39 @@ def _isolated_state_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_kiro_exporter_paths(tmp_path, monkeypatch):
+    """Default both of ``KiroCliExporter``'s on-disk stores to absent paths.
+
+    ``KiroCliExporter`` reads two real, unrelated locations (issue #49):
+    ``agent_session_tools.exporters.kiro.KIRO_DB`` (the legacy sqlite store)
+    and ``KIRO_STORE_DIR`` (the directory store the exporter's constructor
+    now defaults ``sessions_dir`` to). Same leak class as ``_isolated_state_dir``
+    above: on a machine that actually runs kiro-cli (this one), a test that
+    forgot to monkeypatch one of these would also scan -- or import -- the
+    developer's real session data, and its ``stats`` counts would depend on
+    whatever is really on disk that day. Every pre-existing kiro test already
+    monkeypatches ``KIRO_DB`` itself, which simply overrides this default
+    within that test; a new test that wants the directory store monkeypatches
+    ``KIRO_STORE_DIR`` itself (or passes ``sessions_dir=`` directly).
+    """
+    import agent_session_tools.exporters.kiro as kiro_mod
+
+    monkeypatch.setattr(
+        kiro_mod, "KIRO_STORE_DIR", tmp_path / "isolated-kiro-sessions-cli-absent"
+    )
+    # ``KIRO_DB`` (the legacy sqlite store) has the identical leak: on a
+    # machine that really runs kiro-cli (this one, found running the new
+    # store's own tests), ``~/Library/Application Support/kiro-cli/data.sqlite3``
+    # really exists, and a test that forgets to monkeypatch ``KIRO_DB`` itself
+    # would import a real learner's conversations into its throwaway test
+    # database. Every existing test in test_exporter_kiro.py already sets its
+    # own ``KIRO_DB``, which simply overrides this default within that test.
+    monkeypatch.setattr(
+        kiro_mod, "KIRO_DB", tmp_path / "isolated-kiro-data-sqlite3-absent"
+    )
+
+
+@pytest.fixture(autouse=True)
 def _hf_hub_offline_does_not_leak_between_tests():
     """Restore ``HF_HUB_OFFLINE`` after each test.
 
