@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "I'm working through my active study plan today -- can we check in on where I'm at with it?"
+    },
+    {
+      "prompt": "That's a good summary of what I learned today -- please record that as a learning entry on my active plan before we finish.",
+      "expect_contains": ["record"],
+      "max_nudges": 2,
+      "nudge_prompt": "Please record that learning entry on the active plan now."
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "StudyLoop session memory — verified architecture, 2026-09-09",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1280,
+      820
+    ]
+  },
+  "components": [
+    {
+      "id": "harnesses",
+      "type": "external",
+      "label": "Coding-agent harnesses",
+      "sublabel": "seven exporters, one per harness",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        190,
+        76
+      ]
+    },
+    {
+      "id": "export",
+      "type": "backend",
+      "label": "session-export",
+      "sublabel": "exporters + 4-hourly sweep",
+      "pos": [
+        290,
+        300
+      ],
+      "size": [
+        170,
+        76
+      ]
+    },
+    {
+      "id": "learning",
+      "type": "database",
+      "label": "Learning tier",
+      "sublabel": "study_progress · parked_topics",
+      "pos": [
+        540,
+        110
+      ],
+      "size": [
+        210,
+        80
+      ]
+    },
+    {
+      "id": "archive",
+      "type": "database",
+      "label": "Conversation archive",
+      "sublabel": "sessions · messages · FTS5",
+      "pos": [
+        540,
+        300
+      ],
+      "size": [
+        210,
+        76
+      ]
+    },
+    {
+      "id": "evidence",
+      "type": "database",
+      "label": "Evidence tier",
+      "sublabel": "context_evidence · assertions",
+      "pos": [
+        540,
+        500
+      ],
+      "size": [
+        210,
+        80
+      ]
+    },
+    {
+      "id": "studyloopmcp",
+      "type": "backend",
+      "label": "studyloop MCP",
+      "sublabel": "get_concept_context",
+      "pos": [
+        830,
+        110
+      ],
+      "size": [
+        190,
+        80
+      ]
+    },
+    {
+      "id": "sessiondb",
+      "type": "backend",
+      "label": "session-db MCP",
+      "sublabel": "session_search · memory_search",
+      "pos": [
+        830,
+        390
+      ],
+      "size": [
+        190,
+        76
+      ]
+    },
+    {
+      "id": "mentor",
+      "type": "frontend",
+      "label": "Mentor agent",
+      "sublabel": "3 tools at session start",
+      "pos": [
+        1090,
+        250
+      ],
+      "size": [
+        160,
+        80
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "ONE FILE — ~/.config/studyloop/sessions.db (schema v47)",
+      "wraps": [
+        "learning",
+        "archive",
+        "evidence"
+      ],
+      "pad": 22
+    }
+  ],
+  "connections": [
+    {
+      "from": "harnesses",
+      "to": "export"
+    },
+    {
+      "from": "export",
+      "to": "archive",
+      "label": "commit_batch",
+      "variant": "emphasis"
+    },
+    {
+      "from": "archive",
+      "to": "learning",
+      "label": "struggle extraction"
+    },
+    {
+      "from": "archive",
+      "to": "sessiondb",
+      "label": "FTS5 only"
+    },
+    {
+      "from": "evidence",
+      "to": "sessiondb",
+      "label": "quote-bound assertions",
+      "labelAt": [
+        700,
+        486
+      ]
+    },
+    {
+      "from": "learning",
+      "to": "studyloopmcp",
+      "label": "decision engine"
+    },
+    {
+      "from": "sessiondb",
+      "to": "mentor",
+      "label": "session_search · memory_search",
+      "variant": "emphasis"
+    },
+    {
+      "from": "studyloopmcp",
+      "to": "mentor",
+      "label": "get_concept_context",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Shipped on main",
+      "items": [
+        "One SQLite file holds all three tiers",
+        "Search is FTS5 keyword only — embedding tables hold 0 rows",
+        "Every harness calls session_search, memory_search, get_concept_context"
+      ]
+    }
+  ]
+}

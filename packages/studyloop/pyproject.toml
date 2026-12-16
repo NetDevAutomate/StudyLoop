@@ -1,0 +1,130 @@
+[project]
+name = "studyloop"
+version = "0.5.0"
+description = "AuDHD-aware study tool with AI Socratic mentoring, spaced repetition, and content pipeline"
+requires-python = ">=3.12"
+readme = "README.md"
+license = "MIT"
+authors = [{name = "Andy Taylor"}]
+keywords = ["study", "flashcards", "spaced-repetition", "audhd", "adhd", "socratic", "notebooklm"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Education",
+    "Topic :: Education",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "click>=8.1",
+    "rich>=13.0",
+    "pyyaml>=6.0",
+    "pexpect>=4.9",
+    "python-dotenv>=1.2.2",
+    # The context-memory integration made agent-session-tools a module-level
+    # import of core studyloop code (history/*, parking, notes, mcp.tools,
+    # web.context_response), so the wheel is simply broken without it and the
+    # dependency must be declared. This supersedes the R-29/F-02-era shape
+    # (no advertised dependency) and DECISIONS.md B1's "source-install only"
+    # framing: agent-session-tools is still unpublished on PyPI, so releases
+    # ship BOTH wheels (scripts/build-release.sh) and the wheel smokes install
+    # them together. The source-install path is unchanged
+    # (install_workspace_tools() still passes --with-editable).
+    "agent-session-tools>=0.1.0",
+]
+
+[project.optional-dependencies]
+content = ["pymupdf>=1.25", "httpx>=0.27", "pydantic>=2"]
+bedrock = ["studyloop[content]", "boto3>=1.40"]
+notebooklm = ["notebooklm-py>=0.3.4"]
+tui = ["textual>=0.80"]
+web = ["fastapi>=0.115", "uvicorn[standard]>=0.34", "httpx>=0.27", "websockets>=12.0", "cryptography>=42.0"]
+mcp = ["mcp[cli]>=1.0.0,<2"]
+# `agent-session-tools` is a REQUIRED dependency (see `dependencies` above)
+# but is not published on PyPI: it resolves from this uv workspace during
+# development, and releases ship its wheel next to studyloop's
+# (scripts/build-release.sh builds both; the wheel smokes install both).
+# History: there was deliberately no `sessions` extra (REPORT.md R-29 / F-02
+# — an extra that could never resolve outside the workspace), and B1 made it
+# a hard dependency of the source-install path only. The context-memory
+# integration then made it a hard import of core modules, which is what
+# moved it into `dependencies`.
+all = ["studyloop[content,bedrock,web,notebooklm,tui,mcp]"]
+
+[project.scripts]
+studyloop = "studyloop.cli:cli"
+studyloop-mcp = "studyloop.mcp.server:main"
+
+[project.urls]
+Homepage = "https://www.studyloop.dev/"
+Repository = "https://github.com/NetDevAutomate/StudyLoop"
+Issues = "https://github.com/NetDevAutomate/StudyLoop/issues"
+Documentation = "https://github.com/NetDevAutomate/StudyLoop/tree/main/docs"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+# Backs the REQUIRED agent-session-tools dependency during development:
+# inside this workspace it resolves to the sibling package. Release builds
+# use --no-sources, so the built wheel carries the bare requirement and a
+# release ships both wheels together (scripts/build-release.sh).
+agent-session-tools = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/studyloop"]
+# Dev-only vendored assets are tracked in git -- a developer needs them on every
+# machine they check out on -- but must not reach users, who never run --dev.
+# See docs/adr/0007-dev-only-vendored-assets.md.
+#
+# The boundary is a DIRECTORY, not a filename glob, on purpose. This repo has
+# twice been bitten by name-based rules that outlived their intent: a bare `lib/`
+# in .gitignore silently untracked two production modules, and a blanket
+# `*.wasm` swept a 423 KB file into Git LFS and broke three CI jobs. A glob would
+# silently ship the NEXT dev-only asset; a directory whose name states the
+# contract cannot drift.
+#
+# Enforced both ways by tests/test_dev_asset_packaging.py: the wheel must not
+# contain these files, and the repo must.
+exclude = ["src/studyloop/web/static/vendor/dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short -m 'not integration and not e2e and not live_kiro and not live_provider and not live_obsidian and not live_xtiles and not acceptance and not uat'"
+# MUST be duplicated from the workspace-root pyproject.toml. pytest resolves
+# rootdir from its arguments, so `pytest packages/studyloop/tests/foo.py` makes
+# THIS file the configfile and the root one is never read -- the root setting
+# only ever applied to a bare `pytest` at the workspace root. Two sub-agents
+# lost a 30-minute budget each to an unbounded path-scoped run before this was
+# spotted, so keep the two in step.
+#
+# "signal" (SIGALRM) rather than "thread": the hang being guarded against is a
+# blocked selector inside a TestClient WebSocket receive, which a timer thread
+# cannot interrupt.
+timeout = 60
+timeout_method = "signal"
+markers = [
+    "integration: requires external infrastructure (tmux, real DB, network)",
+    "e2e: end-to-end browser tests requiring Playwright + web server",
+    "live_kiro: dogfood tests that spawn a real kiro-cli acp child (requires Kiro auth + network; opt in with -m live_kiro)",
+    "live_provider: tests that call a real LLM provider (OpenAI/OpenRouter/Gemini/MiniMax/Anthropic). Burns API quota; opt in with -m live_provider",
+    "live_obsidian: tests that write into a dedicated throwaway Obsidian vault on the owner's machine and read the notes back (opt in with -m live_obsidian)",
+    "live_xtiles: opt-in Playwright checks against the owner's real xTiles account, validating in the UI what an assistant wrote through the MCP connector (needs a one-time sign-in; opt in with -m live_xtiles)",
+    "allow_server_errors: test deliberately drives the server into an unhandled exception, so the per-test server-log check is skipped for it",
+    "acceptance: opt-in acceptance tier (STUDYLOOP_ACC=1 -- see docs/acceptance-testing.md); skipped by default, run via `just testacc`",
+    "uat: opt-in UAT sign-off tier (STUDYLOOP_ACC=1 AND STUDYLOOP_UAT=1 -- see docs/acceptance-testing.md); its own opt-in on top of acceptance, run via `just testuat`",
+]
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+extraPaths = ["../agent-session-tools/src"]  # workspace sibling for cross-package imports
+
+[dependency-groups]
+dev = [
+    "pytest-asyncio>=1.3.0",
+    "pytest-playwright>=0.7.2",
+    "respx>=0.23.1",
+]

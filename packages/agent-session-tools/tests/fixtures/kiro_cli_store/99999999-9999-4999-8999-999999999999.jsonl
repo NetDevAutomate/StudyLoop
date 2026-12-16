@@ -1,0 +1,3 @@
+{"version": "v1", "kind": "Prompt", "data": {"message_id": "msg-user-0001", "content": [{"kind": "text", "data": "A prompt before the unknown record (synthetic)."}], "meta": {"timestamp": 1790000700}}}
+{"version": "v1", "kind": "FutureRecordKind", "data": {"message_id": "msg-unknown-0001", "content": [{"kind": "text", "data": "synthetic payload from a future kiro-cli version"}]}}
+{"version": "v1", "kind": "AssistantMessage", "data": {"message_id": "msg-asst-0001", "content": [{"kind": "text", "data": {"modelId": "auto", "text": "Reply after the unknown record (synthetic).", "signature": null, "redactedContent": []}}, {"kind": "futureContentKind", "data": {"anything": "synthetic"}}]}}

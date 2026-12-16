@@ -1,0 +1,5755 @@
+@import url("/vendor/css/inter.css");
+@import url("/vendor/css/opendyslexic-400.css");
+@import url("/vendor/css/lexend.css");
+@import url("/vendor/css/atkinson-hyperlegible.css");
+
+:root {
+  --bg: #1a1b26;
+  --bg-card: #24283b;
+  --bg-hover: #292e42;
+  --text: #c0caf5;
+  --text-muted: #565f89;
+  --accent: #7aa2f7;
+  --green: #9ece6a;
+  --red: #f7768e;
+  --yellow: #e0af68;
+  --orange: #ff9e64;
+  --border: #3b4261;
+  --radius: 16px;
+  --font: "Inter", system-ui, sans-serif;
+  --font-dyslexic: "OpenDyslexic", "Inter", system-ui, sans-serif;
+}
+
+/* Light theme */
+body.light {
+  --bg: #f0f0f5;
+  --bg-card: #ffffff;
+  --bg-hover: #e8e8f0;
+  --text: #1a1b26;
+  --text-muted: #6b7294;
+  --accent: #4a6cf7;
+  --green: #2d8a4e;
+  --red: #d93a5b;
+  --yellow: #b88a2a;
+  --orange: #d97033;
+  --border: #d0d4e4;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  /* height (not just min-height) bounds the flex column to the viewport so
+     .app-layout { flex:1; min-height:0 } shrinks to exactly viewport − header
+     instead of taking a full 100dvh and pushing its own bottom past the fold
+     (where .app-layout's overflow:hidden silently clipped it). Tall content
+     scrolls inside .content-area (overflow-y:auto), which is the intended
+     scroll container. */
+  height: 100dvh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --- Reading font: ONE mechanism ---------------------------------------
+   body[data-font="…"] swaps the --font custom property; everything that needs
+   a family reads var(--font) (see `body` above).
+
+   OpenDyslexic used to be a SECOND, independent mechanism: a `dyslexic` class
+   on <body> set font-family DIRECTLY, so it overrode the variable system
+   entirely and brought its own line-height with it. Toggling the two controls
+   independently left the page carrying one system's family and the other's
+   line metrics — which is the sidebar text overlap that was reported. It is
+   now the sixth option in the same dropdown, expressed through --font like
+   every other one, so the two cannot disagree again.
+   Default (no data-font attribute) is Inter, defined in :root. */
+body[data-font="inter"]    { --font: "Inter", system-ui, sans-serif; }
+body[data-font="lexend"]   { --font: "Lexend", system-ui, sans-serif; }
+body[data-font="atkinson"] { --font: "Atkinson Hyperlegible", system-ui, sans-serif; }
+body[data-font="system"]   { --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body[data-font="serif"]    { --font: Georgia, "Times New Roman", serif; }
+
+/* OpenDyslexic keeps the wider tracking and looser leading it has always had
+   — that is the point of the face — but the FAMILY travels through --font. */
+body[data-font="opendyslexic"] {
+  --font: var(--font-dyslexic);
+  letter-spacing: 0.05em;
+  word-spacing: 0.1em;
+  line-height: 1.8;
+}
+
+/* --- Reading size: body[data-font-scale="sm|md|lg|xl"] -------------------
+   Applied at the ROOT font-size, deliberately. 194 of this file's 213 `rem`
+   values are font-size declarations, and `rem` resolves against <html>, never
+   against <body> — so setting font-size on <body> would leave essentially all
+   of the app's type exactly where it was, the sidebar very much included.
+   Scaling the root carries every existing rem type rule with it without
+   editing 194 declarations, and the ~17 rem paddings/gaps travel too, which
+   is the behaviour you want: spacing should grow with the text it separates.
+
+   calc(100% * …) rather than a px value, so a reader who has raised their
+   browser's own default font size keeps that as the baseline instead of
+   having it overwritten. At the default step (md → 1) this computes to 100%,
+   i.e. rendering identical to having no rule at all — nothing moves for a
+   user who never opens the control.
+
+   The attribute lands on <body>, because that is the interface the settings
+   store codes against; :has() is how a root-level rule reads it.
+
+   Two declarations per step, deliberately: a literal percentage for the root
+   font-size, and a plain number in --font-scale on <body> for descendants.
+   Keeping the root's own font-size free of any var() means its value cannot
+   depend on a property inherited onto the element whose font-size is being
+   resolved — one less resolution-order question for the next reader — while
+   --font-scale, declared below the root, stays available to everything the
+   root font-size cannot reach.
+
+   Verified in Chromium at all four steps: .sidebar-btn (0.85rem) computes to
+   12.24 / 13.60 / 15.64 / 17.68px for sm / md / lg / xl. Note when checking
+   this by hand that .sidebar-btn carries `transition: all 0.15s` and
+   font-size is animatable, so a reading taken immediately after the attribute
+   changes is a mid-transition value, not the result.
+
+   Fixed `px` font sizes cannot follow a root scale at all, so the reading
+   surfaces that use them opt in explicitly with var(--font-scale) — see
+   .acp-message-body. */
+html { font-size: 100%; }
+html:has(body[data-font-scale="sm"]) { font-size: 90%; }
+html:has(body[data-font-scale="md"]) { font-size: 100%; }
+html:has(body[data-font-scale="lg"]) { font-size: 115%; }
+html:has(body[data-font-scale="xl"]) { font-size: 130%; }
+
+/* Same steps as a plain number, for the things a root font-size cannot reach:
+   fixed-px type rules and the sidebar column width. Declared on <body>, not
+   on the root, so nothing the root's own font-size depends on. */
+body { --font-scale: 1; }
+body[data-font-scale="sm"] { --font-scale: 0.9; }
+body[data-font-scale="md"] { --font-scale: 1; }
+body[data-font-scale="lg"] { --font-scale: 1.15; }
+body[data-font-scale="xl"] { --font-scale: 1.3; }
+
+/* --- Header --- */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  /* 20px, not 16px: the field labels sit in this top padding, out of the
+     layout (see .header-field), so the controls can share one centre line. */
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  text-decoration: none;
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+}
+.brand:hover { background: var(--bg-card); }
+.brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.brand-mark {
+  display: block;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  /* Inline SVG inherits via currentColor — loop + centre spark match the
+     surrounding text colour, so the mark works on every theme palette
+     (Tokyo Night / Dracula / Mocha / Latte) without needing per-palette
+     mark variants. Pulses (pink/orange) are baked into the SVG. */
+  color: var(--text);
+}
+.brand-wordmark {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: -0.01em;
+}
+
+.header-controls {
+  display: flex;
+  /* Wrap rather than overflow. At a 1024px tablet width with every optional
+     item showing (voice field, semantic chip) the row is wider than the window;
+     it used to run past the right edge and under the brand. A wrapped row keeps
+     24px above it for its own labels. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  /* Every item is one 32px control now that labels are out of flow, so centre
+     is the brand's centre line for all of them. */
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 24px;
+  min-width: 0;
+}
+
+/* One height for every header control. The buttons were 30.5px, the voice
+   picker 26px and the other pickers 32px, so no alignment could line up both
+   their tops and their bottoms. */
+.header-controls .toggle-btn,
+.header-controls select {
+  box-sizing: border-box;
+  height: 32px;
+}
+
+.header-controls .toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.toggle-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+
+.toggle-btn:hover { border-color: var(--accent); color: var(--text); }
+.toggle-btn.active { border-color: var(--accent); color: var(--accent); background: var(--bg-hover); }
+.toggle-btn svg { vertical-align: middle; }
+
+.voice-select {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  /* Same shape and type as .palette-select (theme, font, size): it was a
+     smaller 12px, dimmer picker, so it read as a different kind of control. */
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 4px 8px;
+  max-width: 150px;
+  cursor: pointer;
+}
+/* Alpine toggles .hidden on this select when voice output is off; without
+   this rule the dropdown stays visible in the header at all times (the
+   .hidden class was unbacked, unlike .pomodoro.hidden below). */
+.voice-select.hidden { display: none; }
+.voice-select:focus { border-color: var(--accent); outline: none; }
+
+/* --- TTS stop button --- */
+/* Inherits .toggle-btn base styles. Active colour overridden to red
+   so it reads as a destructive/stop action while audio is playing. */
+.stop-tts-btn {
+  border-color: var(--red);
+  color: var(--red);
+}
+.stop-tts-btn:hover {
+  background: var(--red);
+  color: var(--bg);
+  border-color: var(--red);
+}
+
+/* --- TTS first-run download progress indicator --- */
+/* Compact inline bar in the header. Appears only during the initial
+   ~91 MB model download; auto-hides when done (Alpine x-show). */
+.tts-download-progress {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 80px;
+}
+.tts-progress-track {
+  flex: 1;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.tts-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+.tts-progress-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  min-width: 28px;
+  text-align: right;
+}
+
+/* --- Nav bar (in study view) --- */
+.nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.nav-course {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.nav-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.nav-btn:hover { border-color: var(--accent); color: var(--text); }
+/* Balances the 3-child space-between nav-bar in config views where the
+   third slot has no real button — matches .nav-btn width so the title
+   stays centred (was an unsized empty span, shifting the title ~18px). */
+.nav-spacer { width: 36px; flex: none; }
+
+/* --- App layout: sidebar + content + optional course-explorer panel --- */
+.app-layout {
+  flex: 1;
+  display: grid;
+  /* The sidebar column widens with the reading size. .sidebar-btn sizes in
+     rem, so at lg/xl its labels grow while a hard 200px column would not —
+     the labels then wrap or cramp, which is the sidebar damage the user
+     reported. At the default scale this is exactly 200px, so nothing moves
+     unless the reading size is actually changed. */
+  --sidebar-w: calc(200px * var(--font-scale));
+  grid-template-columns: var(--sidebar-w) 1fr 0px;
+  min-height: 0; /* allow flex children to shrink */
+  overflow: hidden;
+}
+
+/* When any 3rd-column side panel is open, grow the 3rd column to 320px.
+   Explorer, Parking Lot and Notes all share this single 3rd grid column;
+   only one is ever open at a time (opening one closes the others). */
+.app-layout.explorer-open,
+.app-layout.parking-open,
+.app-layout.notes-open {
+  grid-template-columns: var(--sidebar-w) 1fr 320px;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 8px;
+  background: var(--bg-card);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+/* Sidebar brand: the proper app-icon (gradient background + filled loop)
+   rendered at a generous size so it acts as a hero element. The header
+   gets the lightweight inline mark; here we want the brand to land. */
+.sidebar-brand {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 12px 4px 8px 4px;
+  border-radius: 12px;
+  text-decoration: none;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+.sidebar-brand:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+.sidebar-brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sidebar-brand img {
+  width: 64px;
+  height: 64px;
+  display: block;
+  border-radius: 14px;        /* matches the SVG's rx=112 / 512 ratio */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.sidebar-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 8px 4px 12px 4px;
+  width: auto;
+}
+
+.sidebar-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  text-align: left;
+  width: 100%;
+}
+
+.sidebar-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sidebar-btn.active {
+  background: var(--bg-hover);
+  color: var(--accent);
+  border-left: 3px solid var(--accent);
+  padding-left: 9px;
+}
+
+.sidebar-btn svg {
+  flex-shrink: 0;
+  stroke: currentColor;
+}
+
+.content-area {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  position: relative; /* containing block for absolutely-positioned session-active-layout */
+}
+
+/* Main within content-area (for app.js compatibility) */
+main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* Body double specific */
+.body-double-dashboard {
+  padding: 2rem;
+}
+.body-double-header {
+  /* Reset the global `header { display: flex }` rule (meant for the app
+     top-bar). This is a nested content header — its h2 and description
+     paragraph must stack as normal block flow, not lay out as a flex row
+     (which made "Generate" overlap its description text). */
+  display: block;
+  margin-bottom: 2rem;
+}
+.body-double-header h2 {
+  color: var(--accent);
+  margin-bottom: 0.5rem;
+}
+.body-double-timer {
+  text-align: center;
+}
+/* .timer-display is a flex row, so text-align above never reached it: 25:00
+   sat hard left while the Focus/Break/Long row under it was centred. */
+.body-double-timer .timer-display {
+  justify-content: center;
+}
+.large-timer .timer-time {
+  font-size: 3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.body-double-controls {
+  margin-top: 1rem;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Quiz placeholder (until Phase 2) */
+.quiz-placeholder {
+  padding: 3rem;
+  max-width: 500px;
+  margin: 0 auto;
+}
+.quiz-placeholder h2 {
+  color: var(--accent);
+  margin-bottom: 1rem;
+}
+
+.text-muted { color: var(--text-muted); }
+
+/* Review content within sidebar layout */
+.review-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 120px);
+}
+
+/* --- Mobile: sidebar → bottom tabs --- */
+@media (max-width: 600px) {
+  .app-layout,
+  .app-layout.explorer-open {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+  .course-explorer-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    width: 100vw;
+    height: 100dvh;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .sidebar {
+    order: 2; /* below content */
+    flex-direction: row;
+    border-right: none;
+    border-top: 1px solid var(--border);
+    padding: 4px;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  /* Desktop-only furniture leaves the bar. Kept in, 12 tabs share 375px minus
+     a fixed brand and a growing spacer, so each lands ~20px wide while a
+     label's shortest word needs ~40px at 0.7rem. The labels then overflow
+     their own tab and cover the neighbour, swallowing taps aimed at it -- a
+     Playwright click on the Courses tab was intercepted by the adjacent
+     "Parking Lot" span. */
+  .sidebar-brand,
+  .sidebar-divider,
+  .sidebar-spacer {
+    display: none;
+  }
+  .sidebar-btn {
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    font-size: 0.7rem;
+    /* The base rule sets width: 100%, right for the desktop vertical sidebar
+       but full-bar-width in a horizontal bar. The old `flex: 1; min-width: 0`
+       countered that by forcing flex-basis to 0, which let each tab shrink to
+       ~21px -- narrower than its own label, so labels overflowed their tab and
+       covered the neighbour, swallowing its taps. Size to content instead and
+       let the bar scroll (overflow-x: auto above). */
+    width: auto;
+    flex: 0 0 auto;
+    min-width: 64px;
+    text-align: center;
+    justify-content: center;
+  }
+  .sidebar-btn.active {
+    border-left: none;
+    border-top: 2px solid var(--accent);
+    padding-left: 8px;
+    padding-top: 4px;
+  }
+  .content-area {
+    order: 1;
+  }
+  /* The tab bar now owns the bottom of the viewport. A viewport-fixed FAB at
+     bottom: 20px sits ON the bar, and at z-index 90 against the bar's auto it
+     wins the hit test for every tap aimed at a tab beneath it -- which is the
+     other half of why clicking Courses was intercepted. Lift it clear of the
+     bar (~56px of stacked icon + label + padding, plus the bar's own 4px). */
+  .quick-park-btn {
+    bottom: 76px;
+  }
+}
+
+/* --- Course picker --- */
+.courses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  width: 100%;
+  max-width: 800px;
+}
+
+.course-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.course-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+}
+
+.course-card h2 { font-size: 1.2rem; margin-bottom: 8px; }
+.course-card .counts { color: var(--text-muted); font-size: 0.9rem; }
+.course-card .counts span { margin-right: 16px; }
+
+.mode-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.mode-btn {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-family: inherit;
+  transition: all 0.2s;
+}
+
+.mode-btn:hover { border-color: var(--accent); }
+.mode-btn.flashcard:hover { border-color: var(--accent); background: rgba(122,162,247,0.1); }
+.mode-btn.quiz:hover { border-color: var(--yellow); background: rgba(224,175,104,0.1); }
+
+/* --- Scalable course list: search + publisher groups + compact rows --- */
+.course-search-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+}
+
+.course-search-input {
+  width: 100%;
+  padding: 9px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.course-search-input:focus { border-color: var(--accent); }
+.course-search-input::placeholder { color: var(--text-muted); }
+
+.course-empty-search {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 24px 0;
+  font-size: 0.95rem;
+}
+
+.course-group { margin-bottom: 12px; }
+
+.course-group-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-family: inherit;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  text-align: left;
+}
+.course-group-header:hover { color: var(--text); }
+
+.course-group-chevron {
+  display: inline-block;
+  font-size: 0.65rem;
+  transition: transform 0.2s;
+}
+.course-group-chevron.collapsed { transform: rotate(-90deg); }
+
+.course-group-count { margin-left: auto; font-weight: 400; }
+
+.course-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.course-row:last-child { border-bottom: none; }
+
+.course-row-action {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.course-row-action.flashcard:hover { border-color: var(--accent); background: rgba(122,162,247,0.1); }
+.course-row-action.quiz:hover { border-color: var(--yellow); background: rgba(224,175,104,0.1); }
+
+.course-row-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.95rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.course-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.course-row-mastered { color: var(--green); }
+
+/* --- Study card --- */
+.study-view {
+  width: 100%;
+  max-width: 700px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.progress-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.progress-track {
+  flex: 1;
+  height: 6px;
+  background: var(--bg-card);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  padding: 32px;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.card:hover { border-color: var(--accent); }
+.card.revealed { border-color: var(--green); }
+
+.card-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.speak-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+
+.speak-btn:hover { border-color: var(--accent); color: var(--accent); }
+.speak-btn:active { transform: scale(0.9); }
+
+.card.revealed .card-label { color: var(--green); }
+
+.card-content {
+  font-size: 1.15rem;
+  line-height: 1.7;
+}
+
+body[data-font="opendyslexic"] .card-content {
+  font-size: 1.3rem;
+  line-height: 2;
+}
+
+.card-hint {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin-top: 16px;
+  text-align: center;
+}
+
+/* Quiz options */
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.quiz-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  text-align: left;
+  width: 100%;
+}
+
+.quiz-option:hover { border-color: var(--accent); background: var(--bg-hover); }
+.quiz-option.correct { border-color: var(--green); background: rgba(158,206,106,0.1); }
+.quiz-option.incorrect { border-color: var(--red); background: rgba(247,118,142,0.1); }
+.quiz-option.was-correct { border-color: var(--green); opacity: 0.7; }
+
+.option-letter {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.rationale {
+  margin-top: 12px;
+  padding: 12px;
+  background: rgba(158,206,106,0.08);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+/* --- Action buttons --- */
+.actions {
+  display: flex;
+  gap: 12px;
+}
+
+.action-btn {
+  flex: 1;
+  padding: 14px;
+  border: none;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.action-btn:active { transform: scale(0.97); }
+
+.btn-correct { background: var(--green); color: var(--bg); }
+.btn-correct:hover { filter: brightness(1.1); }
+.btn-incorrect { background: var(--red); color: white; }
+.btn-incorrect:hover { filter: brightness(1.1); }
+.btn-skip { background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border); }
+.btn-skip:hover { border-color: var(--text-muted); }
+.btn-flip { background: var(--accent); color: var(--bg); }
+.btn-flip:hover { filter: brightness(1.1); }
+
+/* --- Summary --- */
+.summary {
+  text-align: center;
+  width: 100%;
+  max-width: 500px;
+}
+
+.summary h2 { font-size: 1.8rem; margin-bottom: 8px; }
+.summary .grade { font-size: 1.2rem; margin-bottom: 24px; }
+.grade.excellent { color: var(--green); }
+.grade.good { color: var(--yellow); }
+.grade.review { color: var(--red); }
+
+.score-ring {
+  width: 140px;
+  height: 140px;
+  margin: 0 auto 24px;
+  position: relative;
+}
+
+.score-ring svg { transform: rotate(-90deg); }
+.score-ring circle {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+.score-ring .track { stroke: var(--bg-card); }
+.score-ring .fill { stroke: var(--green); transition: stroke-dashoffset 1s ease; }
+.score-ring .fill.good { stroke: var(--yellow); }
+.score-ring .fill.review { stroke: var(--red); }
+
+.score-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.summary-stats {
+  display: flex;
+  justify-content: center;
+  gap: 32px;
+  margin-bottom: 24px;
+  color: var(--text-muted);
+}
+
+.summary-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.summary-btn {
+  padding: 12px 24px;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  border: 1px solid var(--border);
+  transition: all 0.2s;
+}
+
+.btn-retry { background: var(--orange); color: var(--bg); border: none; }
+.btn-retry:hover { filter: brightness(1.1); }
+.btn-restart { background: var(--accent); color: var(--bg); border: none; }
+.btn-restart:hover { filter: brightness(1.1); }
+.btn-back { background: var(--bg-card); color: var(--text); }
+.btn-back:hover { border-color: var(--accent); }
+
+/* --- Keyboard shortcuts --- */
+.shortcuts {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+/* The hint pairs live in a single inner <div>; keep them on one line as a
+   nowrap flex row so "Esc Home" doesn't drop to a second line at narrower
+   widths (the bar is centred + fixed, and hidden entirely below 600px). */
+.shortcuts > div {
+  display: flex;
+  gap: 12px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.shortcuts kbd {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: inherit;
+  font-size: 0.75rem;
+}
+
+/* --- Due badge --- */
+.due-badge {
+  display: inline-block;
+  background: var(--orange);
+  color: var(--bg);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
+  margin-left: 8px;
+}
+
+.stats-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* --- Session config bar --- */
+.config-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.config-bar select, .config-bar input {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.85rem;
+  min-width: 0;
+}
+
+.config-bar label {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.config-bar label select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+/* --- History section --- */
+.history-section {
+  margin-top: 32px;
+  width: 100%;
+  max-width: 800px;
+}
+
+.history-section h3 {
+  font-size: 1rem;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--bg-card);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.history-item .hi-course { font-weight: 600; }
+.history-item .hi-score { color: var(--green); }
+.history-item .hi-date { color: var(--text-muted); }
+
+/* --- End-session confirm overlay --- */
+.end-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300; /* above pomodoro (100) */
+}
+
+.end-confirm-dialog {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 24px;
+  max-width: 320px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+}
+
+.end-confirm-dialog p { margin: 0 0 16px; }
+
+.end-confirm-error {
+  margin: -8px 0 16px;
+  padding: 8px 10px;
+  background: rgba(247, 118, 142, 0.1);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  color: var(--red);
+  font-size: 0.85rem;
+}
+
+.end-confirm-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.end-confirm-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 14px;
+  background: var(--bg-card);
+  color: inherit;
+  cursor: pointer;
+}
+
+.end-confirm-yes {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+/* --- Pomodoro timer --- */
+.pomodoro {
+  position: fixed;
+  top: 60px;
+  right: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 100;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+  transition: all 0.3s;
+}
+
+.pomodoro.hidden { display: none; }
+.pomodoro.break { border-color: var(--green); }
+
+.pomo-time {
+  font-size: 1.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 60px;
+  text-align: center;
+}
+
+.pomo-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.pomo-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  transition: all 0.2s;
+}
+
+.pomo-btn:hover { border-color: var(--accent); color: var(--text); }
+
+.pomo-settings {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.pomo-settings label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pomo-input {
+  width: 36px;
+  padding: 2px 4px;
+  text-align: center;
+  font-size: 0.7rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  -moz-appearance: textfield;
+}
+.pomo-input::-webkit-inner-spin-button,
+.pomo-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+.bd-pomo-settings {
+  justify-content: center;
+  font-size: 0.85rem;
+  margin-bottom: 8px;
+}
+
+.pomodoro .pomo-ring {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.pomo-ring svg { transform: rotate(-90deg); }
+.pomo-ring circle { fill: none; stroke-width: 3; stroke-linecap: round; }
+.pomo-ring .track { stroke: var(--bg); }
+.pomo-ring .fill { stroke: var(--accent); transition: stroke-dashoffset 1s linear; }
+.pomodoro.break .pomo-ring .fill { stroke: var(--green); }
+
+/* R-60: the 90-day study heatmap (.heatmap-section/.heatmap/.heatmap-day)
+   was removed -- it was never wired to real per-day data. Re-add in 0.2.0
+   under ADR-0006's asymmetric-visibility constraint. */
+
+/* --- Session Dashboard --- */
+.header-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.session-dashboard {
+  width: 100%;
+  max-width: 700px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Timer */
+.session-timer {
+  background: var(--bg-card);
+  border: 2px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 16px 24px;
+  transition: border-color 0.5s;
+}
+
+.session-timer.phase-green { border-color: var(--green); }
+.session-timer.phase-amber { border-color: var(--yellow); }
+.session-timer.phase-red { border-color: var(--red); }
+
+.timer-display {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.timer-icon { font-size: 1.2rem; }
+
+.timer-time {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 70px;
+}
+
+.timer-bar-track {
+  flex: 1;
+  height: 8px;
+  background: var(--bg);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.timer-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 1s linear, background-color 0.5s;
+}
+
+.timer-bar-fill.phase-green { background: var(--green); }
+.timer-bar-fill.phase-amber { background: var(--yellow); }
+.timer-bar-fill.phase-red { background: var(--red); }
+
+.timer-controls {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.timer-btn {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  transition: all 0.2s;
+}
+
+.timer-btn:hover { border-color: var(--accent); color: var(--text); }
+
+.timer-message {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.timer-paused-label {
+  color: var(--yellow);
+  font-weight: 600;
+  font-style: normal;
+}
+
+/* Session metadata */
+.session-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 24px;
+  background: var(--bg-card);
+  border-left: 2px solid var(--border);
+  border-right: 2px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.meta-topic {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.meta-energy {
+  color: var(--text-muted);
+}
+
+.meta-status {
+  color: var(--green);
+  font-weight: 600;
+}
+
+/* Activity feed */
+.activity-feed {
+  background: var(--bg-card);
+  border-left: 2px solid var(--border);
+  border-right: 2px solid var(--border);
+  padding: 16px 24px;
+  min-height: 200px;
+  max-height: 400px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.activity-empty {
+  color: var(--text-muted);
+  text-align: center;
+  padding: 40px 0;
+}
+
+.activity-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  border-bottom: 1px solid rgba(59, 66, 97, 0.3);
+}
+
+.activity-item:last-child { border-bottom: none; }
+
+.activity-shape {
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+  font-size: 1rem;
+}
+
+.activity-time {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.activity-text { flex: 1; }
+
+/* Status colors (shapes + colors together for accessibility) */
+.status-win .activity-shape,
+.status-insight .activity-shape { color: var(--green); }
+.status-win .activity-text,
+.status-insight .activity-text { color: var(--green); }
+
+.status-learning .activity-shape { color: var(--accent); }
+
+.status-struggling .activity-shape { color: var(--yellow); }
+.status-struggling .activity-text { color: var(--yellow); }
+
+.status-parked .activity-shape { color: var(--text-muted); }
+.status-parked .activity-text { color: var(--text-muted); }
+
+/* Counter bar */
+.counter-bar {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  padding: 14px 24px;
+  background: var(--bg-card);
+  border: 2px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.counter-wins { color: var(--green); }
+.counter-parked { color: var(--text-muted); }
+.counter-review { color: var(--yellow); }
+
+/* Session summary (replaces activity feed on session end) */
+.session-summary {
+  min-height: 200px;
+  max-height: none;
+}
+
+.summary-header h2 {
+  font-size: 1.3rem;
+  color: var(--accent);
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-summary h3 {
+  font-size: 1rem;
+  margin: 16px 0 8px;
+  color: var(--text);
+}
+
+.session-summary ul {
+  list-style: none;
+  padding: 0;
+}
+
+.session-summary li {
+  padding: 4px 0;
+  font-size: 0.95rem;
+}
+
+.session-summary li.status-win { color: var(--green); }
+.session-summary li.status-struggling { color: var(--yellow); }
+.session-summary li.status-parked { color: var(--text-muted); }
+
+.summary-cta {
+  margin-top: 24px;
+  padding: 16px;
+  background: rgba(158, 206, 106, 0.08);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-style: italic;
+  text-align: center;
+}
+
+/* Plan-5 D: the one advisory line the ended summary shows when pi's own
+   export is known to be missing (_render.py). Advice, not an error. */
+.summary-export-missing {
+  margin-top: 12px;
+  color: var(--yellow);
+}
+
+/* Session start picker */
+.session-start-picker {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+
+.session-start-picker h2 {
+  font-size: 1.4rem;
+  margin-bottom: 24px;
+  color: var(--text);
+}
+
+.picker-field {
+  margin-bottom: 20px;
+}
+
+.picker-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.topic-select-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.picker-select,
+.picker-input {
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+
+.picker-select:focus,
+.picker-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.energy-slider {
+  width: 100%;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  outline: none;
+  margin: 8px 0;
+}
+
+.energy-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.energy-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.energy-value {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.start-session-btn {
+  width: 100%;
+  padding: 14px;
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: var(--radius);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.start-session-btn:hover:not(.disabled) {
+  opacity: 0.9;
+}
+
+.start-session-btn.disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.picker-error {
+  margin-top: 12px;
+  padding: 10px;
+  background: rgba(247, 118, 142, 0.1);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  color: var(--red);
+  font-size: 0.9rem;
+}
+
+.session-starting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 64px 24px;
+  color: var(--text-muted);
+}
+
+.spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.end-btn {
+  color: var(--red) !important;
+}
+
+/* Session active indicator (for main app link) */
+.session-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: rgba(158, 206, 106, 0.1);
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  color: var(--green);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s;
+}
+
+.session-indicator:hover {
+  background: rgba(158, 206, 106, 0.2);
+}
+
+.session-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* --- Responsive --- */
+@media (max-width: 600px) {
+  header { padding: 12px 16px; }
+  main { padding: 16px; }
+  .card { padding: 24px; min-height: 160px; }
+  .actions { flex-direction: column; }
+  .summary-stats { gap: 16px; }
+  .summary-actions { flex-direction: column; }
+  .shortcuts { display: none; }
+
+  .session-timer { padding: 12px 16px; }
+  .timer-time { font-size: 1.3rem; }
+  .session-meta { padding: 8px 16px; flex-direction: column; gap: 4px; }
+  .activity-feed { padding: 12px 16px; }
+  .counter-bar { gap: 12px; padding: 10px 16px; font-size: 0.8rem; }
+}
+
+.content-area .session-dashboard {
+  max-width: none;
+}
+
+.terminal-unavailable {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  background: var(--bg);
+  padding: 2rem;
+  text-align: center;
+  color: var(--text-muted);
+  font-style: italic;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ==========================================================================
+   STUDY SESSION LAYOUT: sidebar activity feed + terminal + bottom status bar
+   No Split.js, no resize, no tmux SIGWINCH issues.
+   ========================================================================== */
+
+/* --- Sidebar activity feed (below nav buttons) --- */
+.sidebar-activity {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.sidebar-activity .activity-feed.sidebar-feed {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  border: none;
+  padding: 8px;
+  font-size: 0.8rem;
+  background: transparent;
+}
+.sidebar-activity .activity-feed.sidebar-feed .activity-item {
+  font-size: 0.8rem;
+  padding: 4px 0;
+}
+.sidebar-activity .activity-feed.sidebar-feed .activity-time {
+  display: none; /* save space in narrow sidebar */
+}
+
+/* --- Active session layout: terminal + status bar --- */
+.session-active-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+
+/* Terminal fills available space */
+.session-terminal-area {
+  flex: 1;
+  min-height: 0;
+  min-width: 0; /* flex items default to min-width:auto and refuse to shrink
+                   below content width — xterm renders at fixed px width, so
+                   without this the browser can grow the terminal but never
+                   shrink it (ResizeObserver never fires on narrow). */
+  position: relative;
+  background: #1a1b26;
+}
+
+.agent-console {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.embedded-terminal-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-console-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.agent-console-title {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.agent-console-state {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-right: auto;
+}
+
+.agent-console-tool {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.agent-console-tool:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.agent-console-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+
+.agent-message {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.12);
+}
+
+.agent-message-role {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
+.agent-message pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.agent-message-learner pre {
+  color: var(--accent);
+}
+
+.agent-message-system pre {
+  color: var(--text-muted);
+}
+
+.agent-console-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.agent-console-input textarea {
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 10px;
+  font: inherit;
+  min-height: 48px;
+}
+
+.agent-console-input button {
+  min-width: 78px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-console-input button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.embedded-terminal-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: #1a1b26;
+}
+
+.picker-inline {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr) auto minmax(120px, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.picker-inline label {
+  margin: 0;
+}
+
+.agent-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.agent-choice {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text);
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.agent-choice small {
+  grid-column: 2;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.agent-choice.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.agent-choice.unavailable {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.agent-choice-check {
+  color: var(--green);
+  font-weight: 700;
+}
+
+/* --- Bottom status bar --- */
+.session-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--bg-card);
+  border-top: 2px solid var(--border);
+  flex-shrink: 0;
+  font-size: 0.85rem;
+  transition: border-color 0.5s;
+}
+.session-status-bar.phase-green { border-top-color: var(--green); }
+.session-status-bar.phase-amber { border-top-color: var(--yellow); }
+.session-status-bar.phase-red { border-top-color: var(--red); }
+
+.status-timer-icon { font-size: 1rem; }
+.status-timer-time {
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 50px;
+}
+.status-controls {
+  display: flex;
+  gap: 4px;
+}
+.status-btn {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+.status-btn:hover { border-color: var(--accent); color: var(--text); }
+.status-btn.end-btn { color: var(--red) !important; }
+
+.status-topic {
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+/* Rubric 3c (e2): the first move on the Study view. In the picker it is a
+   hint beneath the topic; in the live layout it is a row beneath the status
+   bar (same surface, same border) that stays for the whole session. */
+.study-first-move,
+.study-live-first-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.study-first-move { margin: 6px 0 0; }
+.study-live-first-move {
+  flex-shrink: 0;
+  padding: 6px 16px 8px;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border);
+}
+.study-first-move-label { font-weight: 600; color: var(--text); }
+.status-energy {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.status-counters {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.status-message {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.session-status-bar { position: relative; }
+
+/* ------------------------------------------------------------------
+ * xterm.js terminal panel (§1.7)
+ * ------------------------------------------------------------------ */
+.xterm-panel .embedded-terminal-content.xterm-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+
+.xterm-mount {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden; /* xterm's screen is sized in px by fit(); never let it
+                       prop the flex box open and block shrinking. */
+  background: var(--bg);
+  padding: 6px 8px 8px;
+  outline: none;
+}
+
+.xterm-mount:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Jump-to-bottom pill — shown when scrolled away from newest output. */
+.xterm-jump-to-bottom {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 18px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.xterm-jump-to-bottom:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Agent status dot: idle (grey), live (green), error (red). */
+.agent-status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--text-muted);
+  vertical-align: middle;
+}
+
+.agent-status-dot-live {
+  background: #4cd37a;
+  box-shadow: 0 0 6px rgba(76, 211, 122, 0.6);
+}
+
+.agent-status-dot-error {
+  background: #f06c6c;
+  box-shadow: 0 0 6px rgba(240, 108, 108, 0.6);
+}
+
+/* ------------------------------------------------------------------
+ * ACP turn-based input row (Phase 2 PR-E)
+ * Sits below the xterm display when transport === 'acp'. xterm stays
+ * read-only for ACP because each send_input becomes a full
+ * session/prompt turn on the agent side.
+ * ------------------------------------------------------------------ */
+.acp-input-row {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--bg-card);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.acp-input-field {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  /* Fixed px cannot follow a root-level scale, so this reading surface opts
+     in explicitly. calc(… * 1) at the default step = the original 14px. */
+  font-size: calc(14px * var(--font-scale));
+  outline: none;
+}
+
+.acp-input-field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(122, 162, 247, 0.25);
+}
+
+.acp-input-field:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.acp-input-send {
+  padding: 8px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acp-input-send:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.acp-input-send:not(:disabled):hover {
+  filter: brightness(1.1);
+}
+
+/* ------------------------------------------------------------------
+ * ACP chat surface (U2 scaffolding — U3+ adds bubble + tool-call CSS).
+ * Mirrors .xterm-panel layout: flex column with the input row pinned
+ * to the bottom and the log scrolling above it.
+ * ------------------------------------------------------------------ */
+.acp-chat-panel {
+  /* .embedded-terminal-panel already handles flex-direction: column. */
+}
+
+.acp-chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg);
+}
+
+/* ------------------------------------------------------------------
+ * ACP chat message bubbles (U3)
+ * ------------------------------------------------------------------ */
+.acp-message {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.acp-message-role {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  align-self: start;
+  padding-top: 4px;
+}
+
+.acp-message-user .acp-message-role { color: var(--accent); }
+.acp-message-assistant .acp-message-role { color: var(--success, #9ece6a); }
+.acp-message-system .acp-message-role { color: var(--warning, #e0af68); }
+
+.acp-message-body {
+  min-width: 0;          /* allow code blocks to wrap inside grid */
+  color: var(--text);
+  font-size: calc(15px * var(--font-scale));  /* readability over compactness */
+  line-height: 1.65;     /* prose breathes, especially helpful for AuDHD */
+}
+
+.acp-message-user-text {
+  /* User messages render plain text. Monospace because user prompts are
+     often code/SQL/commands and the original feature shipped them this
+     way; the bug was applying it to ASSISTANT streaming, which leaked
+     markdown source. */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: calc(13px * var(--font-scale));
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.acp-message-typing {
+  display: inline-flex;
+  gap: 4px;
+  padding: 6px 0;
+  align-items: center;
+}
+.acp-message-typing span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.4;
+  animation: acp-typing-pulse 1.2s infinite ease-in-out;
+}
+.acp-message-typing span:nth-child(2) { animation-delay: 0.2s; }
+.acp-message-typing span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes acp-typing-pulse {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40%           { opacity: 1;    transform: scale(1); }
+}
+
+/* Persona-injection setup banner — shown while the invisible first turn
+   is in flight so the user knows why the input is briefly locked. */
+.acp-persona-setup {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  margin: 8px 0 16px 0;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+}
+.acp-persona-setup-icon {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.acp-persona-setup-icon span {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.4;
+  animation: acp-typing-pulse 1.2s infinite ease-in-out;
+}
+.acp-persona-setup-icon span:nth-child(2) { animation-delay: 0.2s; }
+.acp-persona-setup-icon span:nth-child(3) { animation-delay: 0.4s; }
+.acp-persona-setup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.acp-persona-setup-text strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.acp-persona-setup-text small {
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.acp-message-final {
+  /* marked output styling — proportional prose, monospace only inside
+     <code>/<pre>. Inherits font-size 15px + line-height 1.65 from
+     .acp-message-body for readability. */
+  font-family: var(--font);
+}
+.acp-message-final p { margin: 0 0 12px 0; }
+.acp-message-final p:last-child { margin-bottom: 0; }
+.acp-message-final pre {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  overflow-x: auto;
+}
+.acp-message-final pre code.hljs {
+  background: transparent;
+  padding: 0;
+}
+.acp-message-final code:not(pre code) {
+  background: var(--bg-card);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+.acp-message-final a { color: var(--accent); }
+.acp-message-final ul, .acp-message-final ol { margin: 4px 0 12px 24px; }
+.acp-message-final li { margin: 2px 0; }
+.acp-message-final blockquote {
+  border-left: 3px solid var(--accent);
+  margin: 8px 0;
+  padding-left: 10px;
+  color: var(--text-muted);
+}
+.acp-message-final h1,
+.acp-message-final h2,
+.acp-message-final h3,
+.acp-message-final h4 {
+  /* Headings inside a chat bubble shouldn't dwarf the surrounding prose
+     — keep them only modestly larger than body text. */
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 14px 0 6px 0;
+  color: var(--text);
+}
+.acp-message-final h1 { font-size: 1.25em; }
+.acp-message-final h2 { font-size: 1.15em; }
+.acp-message-final h3 { font-size: 1.05em; }
+.acp-message-final h4 { font-size: 1em; font-weight: 700; }
+.acp-message-final h1:first-child,
+.acp-message-final h2:first-child,
+.acp-message-final h3:first-child { margin-top: 0; }
+.acp-message-final strong { font-weight: 650; color: var(--text); }
+
+/* ------------------------------------------------------------------
+ * ACP tool-call cards (U4)
+ * Collapsible cards keyed by toolCallId. Bash-class tools render
+ * output in an exec pane (dark monospace terminal look). Status badges
+ * use the tokyo-night palette variables defined in :root.
+ * ------------------------------------------------------------------ */
+.acp-tool-call {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 8px 0;
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.acp-tool-call-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--bg-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.875rem;
+}
+
+.acp-tool-call-header:hover {
+  background: var(--bg-card);
+  filter: brightness(1.1);
+}
+
+.acp-tool-call-chevron {
+  width: 1ch;
+  text-align: center;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.acp-tool-call-name {
+  flex: 1;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status badge sits inside the header */
+.acp-tool-call-status-badge {
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.acp-tool-call-status-pending .acp-tool-call-status-badge,
+.acp-tool-call-status-badge.acp-tool-call-status-pending {
+  background: rgba(224, 175, 104, 0.15);
+  color: var(--yellow);
+}
+
+.acp-tool-call-status-running .acp-tool-call-status-badge,
+.acp-tool-call-status-badge.acp-tool-call-status-running {
+  background: rgba(122, 162, 247, 0.15);
+  color: var(--accent);
+  animation: acp-tool-pulse 1.4s ease-in-out infinite;
+}
+
+.acp-tool-call-status-done .acp-tool-call-status-badge,
+.acp-tool-call-status-badge.acp-tool-call-status-done {
+  background: rgba(158, 206, 106, 0.15);
+  color: var(--green);
+}
+
+.acp-tool-call-status-failed .acp-tool-call-status-badge,
+.acp-tool-call-status-badge.acp-tool-call-status-failed {
+  background: rgba(247, 118, 142, 0.18);
+  color: var(--red);
+}
+
+@keyframes acp-tool-pulse {
+  0%, 100% { opacity: 0.9; }
+  50%       { opacity: 0.5; }
+}
+
+.acp-tool-call-body {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.acp-tool-call-args {
+  margin-bottom: 8px;
+}
+
+/* Exec pane: dark terminal look for bash/shell/exec/run tools */
+.acp-tool-exec-pane {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: #0c0c0c;
+  color: #e0e0e0;
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow-y: auto;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.acp-tool-call-output {
+  margin-top: 4px;
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------------------
+   U5: Plan tree — inline in chat scroll
+   --------------------------------------------------------------------------- */
+
+.acp-plan {
+  margin: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  background: var(--surface2, rgba(255,255,255,0.04));
+  font-size: 0.875rem;
+}
+
+.acp-plan-header {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.55;
+  margin-bottom: 6px;
+}
+
+.acp-plan-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--text, #e0e0e0);
+}
+
+.acp-plan-step-completed {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.acp-plan-step-icon {
+  font-size: 0.8rem;
+  width: 1em;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.acp-plan-step-pending .acp-plan-step-icon   { color: var(--text-muted, #888); }
+.acp-plan-step-in_progress .acp-plan-step-icon { color: var(--warning, #f5a623); }
+.acp-plan-step-completed .acp-plan-step-icon   { color: var(--success, #4caf50); }
+.acp-plan-step-failed .acp-plan-step-icon      { color: var(--error, #f44336); }
+
+/* U6: permission prompt --------------------------------------------------- */
+
+.acp-permission-prompt {
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  border-left: 3px solid var(--warning, #f5a623);
+  background: color-mix(in srgb, var(--warning, #f5a623) 12%, var(--bg-alt, #1e1f2e));
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.acp-permission-prompt-header {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--warning, #f5a623);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.acp-permission-prompt-tool {
+  font-size: 0.85rem;
+  color: var(--text-muted, #888);
+  font-style: italic;
+}
+
+.acp-permission-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.acp-permission-option {
+  padding: 0.3rem 0.8rem;
+  border-radius: 4px;
+  border: 1px solid var(--border, #333);
+  background: var(--bg-alt, #1e1f2e);
+  color: var(--text, #c0caf5);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.acp-permission-option:hover {
+  background: color-mix(in srgb, var(--accent, #7aa2f7) 18%, var(--bg-alt, #1e1f2e));
+  border-color: var(--accent, #7aa2f7);
+}
+
+.acp-permission-allow {
+  border-color: var(--success, #4caf50);
+  color: var(--success, #4caf50);
+}
+
+.acp-permission-allow:hover {
+  background: color-mix(in srgb, var(--success, #4caf50) 18%, var(--bg-alt, #1e1f2e));
+  border-color: var(--success, #4caf50);
+}
+
+.acp-permission-deny {
+  border-color: var(--error, #f44336);
+  color: var(--error, #f44336);
+}
+
+.acp-permission-deny:hover {
+  background: color-mix(in srgb, var(--error, #f44336) 18%, var(--bg-alt, #1e1f2e));
+  border-color: var(--error, #f44336);
+}
+
+/* ------------------------------------------------------------------
+ * Theme palettes (U9)
+ * Default (no data-palette) is Tokyo Night, defined in :root.
+ * Each palette overrides the same set of tokens so the rest of the
+ * stylesheet doesn't need to know which palette is active.
+ * ------------------------------------------------------------------ */
+
+/* Dracula — https://draculatheme.com/contribute */
+body[data-palette="dracula"] {
+  --bg:        #282a36;
+  --bg-card:   #21222c;
+  --bg-hover:  #44475a;
+  --text:      #f8f8f2;
+  --text-muted:#6272a4;
+  --accent:    #bd93f9;
+  --green:     #50fa7b;
+  --red:       #ff5555;
+  --yellow:    #f1fa8c;
+  --orange:    #ffb86c;
+  --border:    #44475a;
+}
+
+/* Catppuccin Mocha — https://github.com/catppuccin/catppuccin */
+body[data-palette="catppuccin-mocha"] {
+  --bg:        #1e1e2e;
+  --bg-card:   #181825;
+  --bg-hover:  #313244;
+  --text:      #cdd6f4;
+  --text-muted:#a6adc8;
+  --accent:    #cba6f7;  /* mauve */
+  --green:     #a6e3a1;
+  --red:       #f38ba8;
+  --yellow:    #f9e2af;
+  --orange:    #fab387;
+  --border:    #313244;
+}
+
+/* Catppuccin Latte (light) */
+body[data-palette="catppuccin-latte"] {
+  --bg:        #eff1f5;
+  --bg-card:   #e6e9ef;
+  --bg-hover:  #dce0e8;
+  --text:      #4c4f69;
+  --text-muted:#6c6f85;
+  --accent:    #8839ef;  /* mauve */
+  --green:     #40a02b;
+  --red:       #d20f39;
+  --yellow:    #df8e1d;
+  --orange:    #fe640b;
+  --border:    #ccd0da;
+}
+
+/* Nord — https://www.nordtheme.com */
+body[data-palette="nord"] {
+  --bg:        #2e3440;
+  --bg-card:   #3b4252;
+  --bg-hover:  #434c5e;
+  --text:      #eceff4;
+  --text-muted:#9099ab;
+  --accent:    #88c0d0;
+  --green:     #a3be8c;
+  --red:       #bf616a;
+  --yellow:    #ebcb8b;
+  --orange:    #d08770;
+  --border:    #434c5e;
+}
+
+/* Gruvbox Dark — https://github.com/morhetz/gruvbox */
+body[data-palette="gruvbox-dark"] {
+  --bg:        #282828;
+  --bg-card:   #3c3836;
+  --bg-hover:  #504945;
+  --text:      #ebdbb2;
+  --text-muted:#a89984;
+  --accent:    #83a598;
+  --green:     #b8bb26;
+  --red:       #fb4934;
+  --yellow:    #fabd2f;
+  --orange:    #fe8019;
+  --border:    #504945;
+}
+
+/* Gruvbox Light */
+body[data-palette="gruvbox-light"] {
+  --bg:        #fbf1c7;
+  --bg-card:   #f2e5bc;
+  --bg-hover:  #ebdbb2;
+  --text:      #3c3836;
+  --text-muted:#7c6f64;
+  --accent:    #076678;
+  --green:     #79740e;
+  --red:       #9d0006;
+  --yellow:    #b57614;
+  --orange:    #af3a03;
+  --border:    #d5c4a1;
+}
+
+/* Solarized Dark — https://ethanschoonover.com/solarized */
+body[data-palette="solarized-dark"] {
+  --bg:        #002b36;
+  --bg-card:   #073642;
+  --bg-hover:  #094f5e;
+  --text:      #93a1a1;
+  --text-muted:#586e75;
+  --accent:    #268bd2;
+  --green:     #859900;
+  --red:       #dc322f;
+  --yellow:    #b58900;
+  --orange:    #cb4b16;
+  --border:    #0a4b5a;
+}
+
+/* Solarized Light */
+body[data-palette="solarized-light"] {
+  --bg:        #fdf6e3;
+  --bg-card:   #eee8d5;
+  --bg-hover:  #e6dfc6;
+  --text:      #586e75;
+  --text-muted:#93a1a1;
+  --accent:    #268bd2;
+  --green:     #859900;
+  --red:       #dc322f;
+  --yellow:    #b58900;
+  --orange:    #cb4b16;
+  --border:    #ddd6c1;
+}
+
+/* One Dark — Atom */
+body[data-palette="one-dark"] {
+  --bg:        #282c34;
+  --bg-card:   #21252b;
+  --bg-hover:  #2c313a;
+  --text:      #abb2bf;
+  --text-muted:#5c6370;
+  --accent:    #61afef;
+  --green:     #98c379;
+  --red:       #e06c75;
+  --yellow:    #e5c07b;
+  --orange:    #d19a66;
+  --border:    #3e4451;
+}
+
+/* Rosé Pine — https://rosepinetheme.com */
+body[data-palette="rose-pine"] {
+  --bg:        #191724;
+  --bg-card:   #1f1d2e;
+  --bg-hover:  #26233a;
+  --text:      #e0def4;
+  --text-muted:#908caa;
+  --accent:    #c4a7e7;  /* iris */
+  --green:     #9ccfd8;  /* foam */
+  --red:       #eb6f92;  /* love */
+  --yellow:    #f6c177;  /* gold */
+  --orange:    #ebbcba;  /* rose */
+  --border:    #26233a;
+}
+
+/* Everforest Dark — https://github.com/sainnhe/everforest */
+body[data-palette="everforest"] {
+  --bg:        #2d353b;
+  --bg-card:   #343f44;
+  --bg-hover:  #3d484d;
+  --text:      #d3c6aa;
+  --text-muted:#859289;
+  --accent:    #83c092;  /* aqua */
+  --green:     #a7c080;
+  --red:       #e67e80;
+  --yellow:    #dbbc7f;
+  --orange:    #e69875;
+  --border:    #475258;
+}
+
+/* Palette dropdown styling — match the existing toggle-btn aesthetic. */
+.palette-select {
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  height: 32px;
+}
+.palette-select:hover { border-color: var(--accent); }
+.palette-select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Labelled header controls.
+ *
+ * These exist because the font picker was previously an unlabelled <select>
+ * sitting beside the theme picker, and a user asked for fonts that were already
+ * in it — they could not tell what the control was. A `title` attribute is not
+ * discoverable. Label above control, not beside it, so the header does not grow
+ * horizontally on narrow screens.
+ *
+ * Added by the coordinator rather than an agent: the markup introduced these
+ * class names after the work was partitioned, so no agent owned them. They
+ * rendered acceptably on inherited styles, which is luck rather than design. */
+.header-field {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.header-field-label {
+  font-size: 0.68rem;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* A field's label sits ABOVE its control but OUTSIDE the layout. While labels
+ * took part in layout, a labelled field was taller than the buttons beside it,
+ * so the row could be aligned on its top, its bottom or its middle and was
+ * wrong for one kind of item every time (reported 2026-09-28: "still not
+ * neat/central/aligned"). Out of flow, every item in the row is one 32px
+ * control, and .header-controls' align-items:center puts them all on the
+ * brand's centre line. The labels live in the header's top padding, which is
+ * why that padding is 20px rather than 16px. */
+.header-field > .header-field-label,
+.header-field > .header-field-row {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 3px);
+  white-space: nowrap;
+}
+
+/* The voice field's label row: "VOICE" and the engine badge on one line. */
+.header-field-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Voice-engine badge (#tts-engine-badge). It had no rule at all from the commit
+ * that added it (de7e870b), so the span inherited the header's text styles and
+ * read as a large bold heading beside the FONT and SIZE labels (reported
+ * 2026-09-27). A coloured dot and small text, not a pill: a pill is taller than
+ * a label, which put VOICE 3px below THEME, FONT and SIZE, and it was the
+ * loudest thing in a row of quiet labels. "degraded" keeps the warn colour on
+ * purpose: a silent downgrade looks exactly like working software, which is the
+ * reason the badge exists. */
+.tts-engine-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tts-engine-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.tts-engine-badge.pending {
+  font-style: italic;
+}
+
+.tts-engine-badge.ok {
+  color: var(--green);
+}
+
+.tts-engine-badge.degraded {
+  color: var(--yellow);
+}
+
+/* One line of orientation above the Mastery graph. The panel's subtitle
+ * describes its controls; this describes the picture, which is what a reader
+ * actually needs before a node-link diagram means anything. */
+.mastery-graph-caption {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  max-width: 62ch;
+}
+
+/* ------------------------------------------------------------------
+ * Generate panel (U8)
+ *
+ * Reuses .toggle-btn / .body-double-header / .form-error from the
+ * existing styles. Adds a flat form layout (.form-row), a banner
+ * style for 409 conflicts, and the progress bar / task list shape.
+ * ------------------------------------------------------------------ */
+.generate-panel {
+  max-width: 720px;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.generate-form { display: flex; flex-direction: column; gap: 12px; }
+.generate-form .form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.generate-form .form-row > span,
+.generate-form .form-row > legend {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.generate-form fieldset {
+  border: 0;
+  padding: 0;
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.generate-form fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.generate-form select,
+.generate-form input[type="number"] {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+}
+.generate-form select:focus,
+.generate-form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.generate-form input[type="password"],
+.generate-form input[type="text"] {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+/* Inline API-key entry (shown when a chosen provider has no stored key). */
+.generate-form .api-key-entry .key-error { color: var(--danger, #e5534b); }
+.generate-form .api-key-entry .key-ok { color: var(--success, #3fb950); }
+.generate-form .api-key-entry .key-hint { color: var(--text-muted); opacity: 0.8; }
+
+/* Global status-text styles (also used by the Settings panel, which is
+   outside .generate-form). The scoped rules above keep the Generate panel
+   unchanged; these provide the same look elsewhere. */
+.key-error { color: var(--danger, #e5534b); font-size: 0.82rem; }
+.key-ok { color: var(--success, #3fb950); font-size: 0.82rem; }
+.key-hint { color: var(--text-muted); opacity: 0.8; font-size: 0.82rem; }
+
+/* Sidebar spacer — pushes the Settings button to the bottom of the column. */
+.sidebar-spacer { flex: 1 1 auto; min-height: 12px; }
+
+/* ---- Settings → LLM Providers panel ---- */
+.settings-panel {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.settings-panel h2 { margin: 0; }
+.settings-section { display: flex; flex-direction: column; gap: 12px; }
+.settings-section h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.settings-blurb { color: var(--text-muted); font-size: 0.88rem; margin: 0; }
+
+.provider-row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-card);
+}
+.provider-row-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.provider-label { font-weight: 600; }
+.provider-status { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.provider-status.status-ok { color: var(--success, #3fb950); }
+/* Second Brain cards: the selected provider reads as present, the inactive
+   one visibly recedes — the "mute" the launcher spec requires. */
+.brain-card.brain-active { border-color: var(--accent); }
+.brain-card.brain-muted { opacity: 0.55; }
+.provider-status.status-missing { color: var(--text-muted); }
+
+.provider-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.provider-controls input {
+  flex: 1 1 220px;
+  min-width: 0;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--text);
+}
+.provider-controls input:focus { border-color: var(--accent); outline: none; }
+.provider-controls .danger-btn { color: var(--danger, #e5534b); }
+.settings-hint { flex-basis: 100%; color: var(--text-muted); opacity: 0.85; font-size: 0.8rem; }
+
+.generate-banner {
+  border-left: 3px solid var(--accent);
+  background: var(--bg-hover);
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.generate-banner-warn { border-left-color: #d68a00; }
+
+.generate-progress { display: flex; flex-direction: column; gap: 12px; }
+.generate-progress h3 { margin: 0; font-size: 1rem; }
+.generate-plan {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.generate-progress-bar {
+  height: 8px;
+  background: var(--bg-card);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.generate-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+.generate-tasks {
+  font-size: 0.85rem;
+  list-style: decimal inside;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.generate-tasks li {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.generate-summary {
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--bg-hover);
+  border-radius: 6px;
+  font-weight: 500;
+}
+.link-btn {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
+.form-error { color: #c14b4b; font-size: 0.85rem; }
+
+/* ==========================================================================
+ * M2: Course Explorer Panel
+ * A 3rd grid column that lazy-fetches the study tree and renders
+ * one horizontal carousel row per provider. All CSS is scoped under
+ * .course-explorer-panel so nothing cascades into other views.
+ * M3 seam: .explorer-reader-view is reserved but empty here.
+ * ========================================================================== */
+
+.course-explorer-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  min-height: 0;
+  /* Clip the 0px column state so nothing bleeds through */
+  overflow-x: hidden;
+}
+
+/* Panel header — uses a scoped div, NOT a bare <header> tag, to avoid
+   the global `header { display: flex }` cascade that caused the body-double
+   h2/p overlap bug. Same reset as .body-double-header. */
+.explorer-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.explorer-panel-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.explorer-close-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.15s;
+}
+.explorer-close-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Scrollable body — the provider rows stack vertically inside here */
+.explorer-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 0 16px;
+}
+
+/* Loading / error states */
+.explorer-loading,
+.explorer-error {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.explorer-error {
+  color: var(--red);
+}
+
+/* --- Provider row (one per provider/publisher) --- */
+.explorer-provider-row {
+  margin-bottom: 16px;
+}
+
+.explorer-provider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 6px;
+}
+
+.explorer-provider-name {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Per-provider text filter */
+.explorer-filter {
+  flex: 1;
+  min-width: 0;
+  max-width: 120px;
+  padding: 3px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.75rem;
+}
+.explorer-filter:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Carousel prev/next nav buttons */
+.explorer-carousel-nav {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.explorer-nav-btn {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+.explorer-nav-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* --- Horizontal carousel (CSS scroll-snap, zero JS lib) --- */
+.explorer-carousel {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;       /* Firefox */
+  padding: 2px 12px 4px;
+}
+.explorer-carousel::-webkit-scrollbar {
+  display: none;               /* Chrome/Safari */
+}
+
+/* Individual course card inside a carousel */
+.explorer-course-card {
+  flex: 0 0 150px;
+  scroll-snap-align: start;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+  min-width: 0;
+}
+.explorer-course-card:hover,
+.explorer-course-card:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  outline: none;
+}
+.explorer-course-card.active {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.explorer-course-card-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.explorer-course-card-provider {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Empty state when filter yields zero results */
+.explorer-carousel-empty {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* --- Lessons panel (shown below the carousels when a course is selected) --- */
+.explorer-lessons-panel {
+  padding: 8px 12px 4px;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+
+.explorer-lessons-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.explorer-lessons-loading {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+.explorer-lesson-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.12s;
+  font-size: 0.78rem;
+  color: var(--text);
+  border: 1px solid transparent;
+}
+.explorer-lesson-item:hover,
+.explorer-lesson-item:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--border);
+  outline: none;
+}
+
+.explorer-lesson-index {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.explorer-lesson-name {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+/* --- Toggle button in header to open/close the panel --- */
+.explorer-toggle-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-family: inherit;
+  transition: all 0.15s;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.explorer-toggle-btn:hover { border-color: var(--accent); color: var(--text); }
+.explorer-toggle-btn.active { border-color: var(--accent); color: var(--accent); background: var(--bg-hover); }
+
+/* ---- Reader view (M3) ---- */
+.explorer-reader-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.explorer-reader-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.explorer-reader-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Phase 5: "Struggling?" button in the reader header.
+   Sits to the right of the lesson title; ml-auto pushes it flush-right.
+   Transitions to a muted "confirmed" state when struggleMarked=true. */
+.explorer-struggle-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+.explorer-struggle-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--bg-card);
+}
+.explorer-struggle-btn:disabled {
+  border-color: var(--success, #9ece6a);
+  color: var(--success, #9ece6a);
+  cursor: default;
+  opacity: 0.85;
+}
+
+.explorer-discuss-btn {
+  flex-shrink: 0;
+  margin-left: 6px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+.explorer-discuss-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--bg-card);
+}
+
+.note-companion-panel {
+  margin: 10px 12px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 80%, var(--accent) 8%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.note-companion-header,
+.note-companion-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-companion-header span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.note-companion-modes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.note-companion-modes button {
+  min-width: 0;
+  padding: 4px 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.65rem;
+}
+
+.note-companion-modes button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.note-companion-prompt,
+.note-companion-followup {
+  max-height: 145px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-muted);
+  padding: 8px;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.note-companion-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.note-companion-answer textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 78px;
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  padding: 8px;
+}
+
+.note-companion-answer textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.note-companion-evidence {
+  display: block;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-muted);
+  padding: 8px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+/* Phase 6: read-aloud button — sits beside the struggle button in the reader
+   header. Hidden via x-show unless the TTS engine is present. Does NOT take
+   margin-left:auto (the struggle button already does, pushing both right). */
+.explorer-tts-btn {
+  flex-shrink: 0;
+  margin-left: 6px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+.explorer-tts-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--bg-card);
+}
+.explorer-tts-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---- Mastery graph view ---- */
+.mastery-panel {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px;
+}
+
+.mastery-toolbar {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+
+.mastery-toolbar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.mastery-toolbar input {
+  min-width: 240px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.mastery-toolbar input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.mastery-copy-status {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  min-width: 96px;
+}
+
+.mastery-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.mastery-summary div {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  padding: 12px;
+}
+
+.mastery-summary strong {
+  display: block;
+  color: var(--accent);
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+.mastery-summary span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.mastery-summary small {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  margin-left: 4px;
+}
+
+.mastery-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 0.7fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.mastery-graph-card,
+.mastery-weak-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  padding: 14px;
+}
+
+.mastery-section-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.mastery-graph-canvas {
+  min-height: 320px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 12px;
+  color: var(--text-muted);
+  white-space: pre;
+}
+
+.mastery-graph-canvas svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mastery-weak-link {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  padding: 9px;
+  margin-bottom: 8px;
+}
+
+.mastery-weak-link strong {
+  color: var(--text);
+}
+
+.mastery-weak-link small {
+  display: block;
+  color: var(--text-muted);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+/* ---- Mastery legend -----------------------------------------------------
+   Rendered from the categories the API returns, so it cannot drift from the
+   generated graph. The swatch COLOUR arrives inline on the element from that
+   same data — these rules deliberately style only the box (size, shape,
+   outline). No background is declared here: an inline colour would win
+   anyway, and leaving it out means a category that ships without a colour
+   shows as an empty outlined box rather than silently borrowing a wrong one. */
+.mastery-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.mastery-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.mastery-legend-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  /* Outline, not fill: keeps a swatch legible against both a light and a dark
+     card when the inline colour is close to the card background. */
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 900px) {
+  .mastery-layout,
+  .mastery-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Reader prose container: scrollable, padded, readable line-length. */
+.explorer-reader-prose {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 18px 24px;
+  font-size: 0.88rem;
+  line-height: 1.7;
+  /* Constrain line length for readability inside the narrow panel. */
+  max-width: 100%;
+}
+
+/* Mermaid diagram container: SVG can overflow horizontally on mobile. */
+.mermaid-diagram {
+  overflow-x: auto;
+  margin: 12px 0;
+  text-align: center;
+}
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Fallback pre shown when mermaid.render() throws. */
+.mermaid-fallback {
+  background: var(--bg-card);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Sidebar button for course explorer */
+.sidebar-btn.explorer-sidebar-btn svg {
+  stroke: currentColor;
+}
+
+/* ---- Phase 4: global search bar (scoped .explorer-*) ---- */
+
+.explorer-search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 6px 12px 4px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.explorer-search-input {
+  width: 100%;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-family: inherit;
+  padding: 5px 28px 5px 8px;
+  outline: none;
+  transition: border-color 0.15s;
+  /* Remove default search-input clear button (Chrome) */
+  -webkit-appearance: none;
+  appearance: none;
+}
+.explorer-search-input:focus {
+  border-color: var(--accent);
+}
+.explorer-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.explorer-search-clear {
+  position: absolute;
+  right: 18px;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 2px;
+  transition: color 0.12s;
+}
+.explorer-search-clear:hover {
+  color: var(--text);
+}
+
+/* ---- Search results overlay ---- */
+
+.explorer-search-results {
+  overflow-y: auto;
+  max-height: 55vh;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.explorer-search-status {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  padding: 8px 12px;
+}
+
+.explorer-search-group {
+  padding: 0 0 4px;
+}
+
+.explorer-search-group-header {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 6px 12px 2px;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+
+.explorer-search-result {
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 0.1s;
+  border-radius: 0;
+}
+.explorer-search-result:hover,
+.explorer-search-result:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+.explorer-search-result-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explorer-search-result-course {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explorer-search-result-excerpt {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.4;
+  /* Limit to 2 lines */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.explorer-search-result-excerpt mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------
+ * Today panel — one-next-action landing view
+ * ------------------------------------------------------------------ */
+.today-panel { max-width: 560px; margin: 0 auto; padding: 24px 16px; }
+.today-heading { margin: 0 0 16px; }
+.today-loading { color: var(--text-muted); padding: 24px 0; }
+.today-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 16px;
+}
+.today-kicker {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+.today-concept { margin: 0 0 6px; font-size: 1.4rem; }
+.today-meta { margin: 0 0 10px; color: var(--text-muted); }
+/* The closing review's evidence lines under a "Plan complete" note (D-G). */
+.today-plan-evidence { margin: -6px 0 6px 16px; font-size: 0.9rem; }
+.today-reason { margin: 0 0 18px; }
+.today-start-btn { font-size: 1.05rem; padding: 10px 22px; }
+.today-resume { margin-bottom: 16px; }
+.today-alt-toggle {
+  background: none; border: none; color: var(--text-muted);
+  cursor: pointer; padding: 4px 0; font-size: 0.9rem;
+}
+.today-alt-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.today-alt-item { margin-bottom: 6px; }
+.today-alt-btn {
+  width: 100%; text-align: left; background: var(--bg-card);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; cursor: pointer; color: inherit;
+  display: flex; justify-content: space-between; gap: 12px;
+}
+.today-alt-meta { color: var(--text-muted); white-space: nowrap; }
+.today-parked { margin-top: 20px; }
+.today-parked-label { color: var(--text-muted); font-size: 0.9rem; margin: 0 0 8px; }
+.today-parked-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.today-chip {
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg-card); color: inherit; cursor: pointer;
+  padding: 4px 12px; font-size: 0.85rem; max-width: 260px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.today-chip-wrap {
+  display: inline-flex; align-items: center; position: relative;
+}
+.today-chip-wrap .today-chip {
+  padding-right: 24px; /* room for the × */
+}
+.today-chip-dismiss {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; color: var(--text-muted); cursor: pointer;
+  font-size: 0.9rem; line-height: 1; padding: 2px 4px; border-radius: 50%;
+}
+.today-chip-dismiss:hover, .today-chip-dismiss:focus-visible {
+  color: var(--text); background: rgba(255,255,255,0.1);
+}
+
+/* ------------------------------------------------------------------
+ * Toast — minimal shared feedback primitive
+ * ------------------------------------------------------------------ */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 18px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+  z-index: 400; /* above overlays (300) */
+}
+
+/* ------------------------------------------------------------------
+ * Quick-park overlay + park-first friction modal
+ * (in-page overlays — native dialogs are banned by spec)
+ * ------------------------------------------------------------------ */
+.quick-park-overlay, .park-first-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+.quick-park-dialog, .park-first-dialog {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 24px;
+  width: min(420px, 90vw);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+}
+.quick-park-dialog h3, .park-first-dialog h3 { margin: 0 0 10px; }
+.quick-park-input {
+  width: 100%; box-sizing: border-box;
+  padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg); color: inherit;
+  margin-bottom: 12px;
+}
+.park-first-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.park-first-item { margin-bottom: 6px; }
+.park-first-item button {
+  width: 100%; text-align: left; background: var(--bg);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; cursor: pointer; color: inherit;
+}
+.quick-park-btn {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: inherit;
+  cursor: pointer;
+  padding: 8px 16px;
+  font-size: 0.9rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  z-index: 90; /* below pomodoro (100) */
+}
+
+/* ==========================================================================
+ * Parking Lot + Notes side panels (3rd grid column).
+ * Structurally mirror .course-explorer-panel; all rules scoped under the
+ * panel ids/classes so nothing cascades into other views.
+ * ========================================================================== */
+
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  overflow-x: hidden;
+  min-height: 0;
+}
+
+.side-panel-count {
+  margin-left: auto;
+  margin-right: 8px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* --- Bulk / selection bar (always visible — no hidden mode gate) --- */
+.side-panel-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.bulk-btn {
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.72rem;
+  line-height: 1;
+  padding: 6px 8px;
+  min-height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+}
+.bulk-btn:hover { border-color: var(--accent); }
+.bulk-btn.active { border-color: var(--accent); background: var(--bg); }
+.bulk-btn.primary { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.bulk-btn.danger:not(:disabled):hover { border-color: var(--red); color: var(--red); }
+.bulk-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.bulk-count {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* --- Column admin --- */
+.parking-columns-admin {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.parking-admin-add { display: flex; gap: 4px; }
+.parking-column-admin-row { display: flex; gap: 4px; align-items: center; }
+.parking-column-rename,
+#parking-new-column {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  min-height: 28px;
+}
+
+/* --- Empty state --- */
+.parking-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.parking-empty kbd {
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.8em;
+}
+
+/* --- The board --- */
+.parking-board {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  padding: 8px;
+  overflow-x: auto;
+  align-items: flex-start;
+}
+.parking-column {
+  flex: 1 1 0;
+  min-width: 70px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.15s, background 0.15s;
+}
+.parking-column.drag-over {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.parking-column-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.parking-column-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.parking-column-select {
+  flex-shrink: 0;
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.parking-column-select:hover { border-color: var(--accent); color: var(--text); }
+.parking-column-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  min-height: 40px;
+}
+
+/* --- Cards (parking + notes share the selection/editing language) --- */
+.parking-card,
+.note-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  outline: none;
+}
+.parking-card:focus-visible,
+.note-card:focus-visible { border-color: var(--accent); }
+
+/* A SELECTED card carries a mark of its own (accent bar + surface tint +
+   shadow) so it can never be mistaken for the OPEN (editing) state, which
+   uses only an accent border and the plain surface. The e2e suite asserts
+   these two states are visually non-identical. */
+.parking-card.selected,
+.note-card.selected {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  box-shadow: inset 4px 0 0 0 var(--accent);
+}
+.parking-card.editing,
+.note-card.editing {
+  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: none;
+  cursor: default;
+}
+
+.parking-card-row,
+.note-card-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px;
+}
+
+/* Checkbox hit target — always present so entering select mode never shifts
+   the card contents. WCAG 2.2 SC 2.5.8: >= 24x24. */
+.parking-card-check-label,
+.note-card-check-label {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.parking-card-check,
+.note-card-check {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.parking-card-main,
+.note-card-main { flex: 1; min-width: 0; }
+
+.parking-card-title,
+.note-card-title {
+  font-size: 0.82rem;
+  color: var(--text);
+  word-break: break-word;
+  cursor: pointer;
+}
+.note-card-kind {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+}
+.parking-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.parking-card-area,
+.parking-card-badge,
+.parking-card-prio {
+  font-size: 0.64rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.parking-card-badge { color: var(--accent); }
+.parking-card-preview-text {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Clear / delete single — >= 24x24 hit target. */
+.parking-card-clear,
+.note-card-delete {
+  flex-shrink: 0;
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+.parking-card-clear:hover,
+.note-card-delete:hover { border-color: var(--red); color: var(--red); }
+
+/* --- In-place editor --- */
+.parking-card-editor,
+.note-card-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+}
+.parking-title-input,
+.parking-area-input,
+.note-title-input,
+.parking-note-textarea,
+.note-body-input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  font-family: inherit;
+}
+.parking-note-textarea,
+.note-body-input { resize: vertical; line-height: 1.5; }
+.parking-editor-controls { display: flex; gap: 4px; }
+.parking-priority-input {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+.parking-editor-toolbar,
+.note-editor-toolbar { display: flex; gap: 4px; flex-wrap: wrap; }
+
+/* Rendered Markdown preview — MUST follow the active palette tokens (the
+   e2e theme test compares these against --bg / --text). The id selector
+   wins over the shared .acp-message-final prose styles. */
+#parking-panel .parking-note-preview {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+#parking-panel .parking-note-preview table {
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+#parking-panel .parking-note-preview th,
+#parking-panel .parking-note-preview td {
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+}
+#parking-panel .parking-note-preview .mermaid-diagram { margin: 8px 0; }
+
+/* --- Notes list --- */
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+/* ==========================================================================
+ * Study Plans — sidebar list + content-column reader.
+ *
+ * Deliberately thin: the panel shell reuses .body-double-header (panel
+ * heading), .toggle-btn / .link-btn (actions), .form-error (error text),
+ * .text-muted, .mastery-copy-status (inline status text) and
+ * .acp-message-final (the app's shared rendered-Markdown prose styles).
+ * Only what those cannot express is defined here, and every colour comes
+ * from a palette token so both themes and the theme packs follow.
+ * ========================================================================== */
+
+/* ---- Sidebar: the existing-plans list (lives inside nav.sidebar) ---- */
+
+.sidebar-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 4px 4px;
+  margin: 2px 0 6px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-plans-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 0 8px;
+}
+
+.sidebar-plans-loading {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  padding: 4px 8px;
+}
+
+/* The empty state is the first screen a brand-new user meets, so it gets
+   real presence in the rail rather than one muted line. */
+.sidebar-plans-empty {
+  background: var(--bg-hover);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  margin: 0 4px;
+}
+
+.sidebar-plans-empty-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.sidebar-plans-empty-hint {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.sidebar-plans-empty-hint strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sidebar-plan-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-plan-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.sidebar-plan-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sidebar-plan-item.active {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.sidebar-plan-name {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.sidebar-plan-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.sidebar-plan-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Item 3 (D-C): an active plan that is not ready. The mark is a glyph with an
+   aria-label, not colour alone, so it reads on every theme and to a screen reader. */
+.sidebar-plan-husk {
+  display: inline-block;
+  min-width: 1.1em;
+  padding: 0 0.3em;
+  border-radius: 3px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 18%, transparent);
+}
+
+.sidebar-plan-bar,
+.plan-progress-bar {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.sidebar-plan-bar-fill,
+.plan-progress-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+/* ---- Status pill — shared by the sidebar list and the reader header ---- */
+
+.plan-status {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.plan-status-draft { color: var(--text-muted); }
+.plan-status-active { color: var(--green); border-color: var(--green); }
+.plan-status-paused { color: var(--yellow); border-color: var(--yellow); }
+.plan-status-complete { color: var(--accent); border-color: var(--accent); }
+.plan-status-abandoned { color: var(--red); border-color: var(--red); }
+
+/* ---- Panel shell — same measure and padding as .mastery-panel ---- */
+
+.plans-panel {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px;
+}
+
+.plans-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+
+.plan-toolbar-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.plan-error {
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  background: var(--bg-card);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.plan-section-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+/* ---- First-run state for the content column ---- */
+
+.plans-empty-state {
+  background: var(--bg-card);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 620px;
+}
+
+.plans-empty-state-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.plans-empty-state-body {
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.plans-empty-state-body strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- Create form ---- */
+
+.plan-create {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px;
+  margin-bottom: 20px;
+}
+
+.plan-create-heading {
+  font-size: 1.1rem;
+  margin-bottom: 14px;
+}
+
+.plan-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.plan-field-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.plan-field-label small {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.plan-field-hint {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.plan-field input,
+.plan-field textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.plan-field input:focus,
+.plan-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* The brain dump is the primary input, and it has to look like it: a blank
+   five-field form asks for a decomposition the learner does not have yet. */
+.plan-field-primary {
+  background: var(--bg-hover);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.plan-field-primary .plan-field-label {
+  font-size: 0.95rem;
+}
+
+.plan-braindump {
+  font-size: 0.95rem;
+}
+
+.plan-structured {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.plan-structured-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.plan-structured-note {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
+/* ---- Reader ---- */
+
+.plan-detail-header {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.plan-detail-title {
+  font-size: 1.35rem;
+  margin-bottom: 6px;
+}
+
+.plan-detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  margin-bottom: 8px;
+}
+
+.plan-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-progress-bar {
+  max-width: 320px;
+}
+
+.plan-blockers,
+.plan-evaluation,
+.plan-milestones {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.plan-blockers {
+  border-left: 3px solid var(--yellow);
+}
+
+.plan-blocker-list,
+.plan-recommendations {
+  margin: 0 0 0 20px;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.plan-evaluation-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.plan-verdict {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.plan-verdict-on-track { color: var(--green); border-color: var(--green); }
+.plan-verdict-at-risk { color: var(--yellow); border-color: var(--yellow); }
+.plan-verdict-stalled { color: var(--red); border-color: var(--red); }
+.plan-verdict-complete { color: var(--accent); border-color: var(--accent); }
+.plan-verdict-unknown { color: var(--text-muted); }
+
+.plan-eval-phase {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.plan-headline {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+
+/* ---- Milestones ---- */
+
+.plan-milestone-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-milestone-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+/* Native checkbox on purpose — a custom control that hides the input stops
+   being clickable, for a pointer and for an assistive tech alike. */
+.plan-milestone-check {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Deliberately not flex-grow: growing pushes the concept list to the far edge
+   of the card, where it reads as unrelated to the milestone it belongs to. */
+.plan-milestone-title {
+  flex: 0 1 auto;
+}
+
+.plan-milestone-done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+/* ---- The plan document (prose comes from .acp-message-final) ---- */
+
+.plan-document {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 22px;
+  overflow-x: auto;
+}
+
+/* .acp-message-final carries no table rules — the checkpoint table needs
+   them, so mirror the parking-panel preview's treatment. */
+.plan-document table {
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 0.88rem;
+}
+
+.plan-document th,
+.plan-document td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.plan-document th {
+  background: var(--bg-hover);
+  font-weight: 650;
+}
+
+.plan-document .mermaid-diagram { margin: 10px 0; }
+
+@media (max-width: 900px) {
+  .plans-panel { padding: 18px; }
+}
+
+/* ==========================================================================
+   BODY DOUBLE PANEL  (.body-double-view / .bd-*)
+   --------------------------------------------------------------------------
+   index.html carries 69 distinct bd-* hooks; this file previously defined
+   exactly one (.bd-pomo-settings, above). Everything else fell through to
+   browser defaults, which is why the panel rendered with system buttons, a
+   white textarea on a dark theme, and every .bd-field label sitting INLINE
+   with its own control ("What are you working on? [input] Agent").
+
+   Written against the markup as it stands — no class here is invented, and
+   nothing here needs index.html to change. Colours come from the palette
+   custom properties only: twelve palettes are defined in this file, so a
+   literal hex would be wrong in eleven of them.
+
+   .bd-tab is deliberately NOT scoped to .body-double-view: the notes-panel
+   card editor reuses it (index.html ~1018), and scoping would leave that
+   surface on browser defaults.
+   ========================================================================== */
+
+/* Restores the vertical rhythm .session-dashboard suppresses with gap:0.
+   Compound selector so it does not depend on source order. */
+.body-double-view.session-dashboard {
+  gap: 16px;
+}
+
+/* --- Card shell ---------------------------------------------------------- */
+
+/* Flex column rather than margins on the children, because Alpine's x-show
+   sets display:none — a display:none child is not a flex item, so its `gap`
+   disappears with it. Margins would leave a hole where a collapsed body was. */
+.bd-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.bd-card > .bd-card-head,
+.bd-card > .bd-tabs,
+.bd-card > #bd-capture-body {
+  align-self: stretch;
+}
+
+.bd-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Section title that is also the collapse control. Styled as a heading, not
+   as a button — the disclosure triangle is what signals it is actuable. */
+.bd-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.bd-collapse-btn:hover { color: var(--accent); }
+
+.bd-collapse-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* --- Status chips -------------------------------------------------------- */
+
+.bd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.bd-chip.ok {
+  background: color-mix(in srgb, var(--green) 14%, var(--bg-card));
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.bd-chip.warn {
+  background: color-mix(in srgb, var(--yellow) 14%, var(--bg-card));
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
+/* --- Start picker ------------------------------------------------------- */
+
+.bd-card.bd-start-picker {
+  gap: 14px;
+}
+
+.bd-start-picker > .bd-field,
+.bd-start-picker > .bd-primary-btn,
+.bd-start-picker > .bd-requirement,
+.bd-start-picker > .bd-notice,
+.bd-start-picker > .picker-hint,
+.bd-start-picker > .session-conflict-recovery {
+  align-self: stretch;
+}
+
+/* THE inline-collision fix. flex-wrap with the control forced onto its own
+   line puts the label ABOVE its control, while still allowing the label to be
+   more than one node: the Energy field is `Energy <span>7/10</span> <input>`,
+   and a plain flex-direction:column would strand "7/10" on a line of its own.
+   Wrapping keeps the label parts inline together and drops only the control. */
+.bd-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.bd-field > input,
+.bd-field > select,
+.bd-field > textarea {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.bd-field > span {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* #bd-activity-input is a bare <input> — matches .picker-select/.picker-input
+   so the three picker controls read as one set. Scoped through
+   .body-double-view so it outranks the panel-wide input rule further down,
+   which would otherwise win on source order and shrink it out of step with
+   the two selects beside it. */
+.body-double-view .bd-field > input[type="text"] {
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+.body-double-view .bd-field > input[type="text"]::placeholder { color: var(--text-muted); }
+
+.body-double-view .bd-field > input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* .picker-hint has no rule anywhere in this file; scoped to this surface so
+   the Study picker's own hints are untouched. */
+.bd-start-picker > .picker-hint {
+  margin: -4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.bd-start-picker > .picker-hint.error { color: var(--red); }
+
+/* --- Primary action ----------------------------------------------------- */
+
+.bd-primary-btn {
+  padding: 11px 20px;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--bg);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: filter 0.15s, background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.bd-primary-btn:hover:not(:disabled) { filter: brightness(1.1); }
+
+.bd-primary-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Deliberately NOT a dimmed copy of the enabled button: a dashed outline with
+   muted text reads as "not filled in yet", where a low-opacity solid accent
+   reads as "this control is broken". Paired with .bd-requirement, which says
+   which field is missing. */
+.bd-primary-btn:disabled {
+  background: transparent;
+  border: 1px dashed var(--border);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* Guidance, not an error: accent-tinted and muted, with none of the red that
+   .picker-error uses. Nothing has gone wrong — a field is simply empty. */
+.bd-requirement {
+  margin: 0;
+  padding: 8px 11px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* A status, not an error and not field guidance: the last session ended
+   without the learner pressing End (agent exit, server restart), and this is
+   why the picker is back. Yellow is the palette's "attention" colour, and the
+   sentence carries the reason, so there is nothing for the learner to decode. */
+.bd-notice {
+  margin: 0;
+  padding: 8px 11px;
+  background: color-mix(in srgb, var(--yellow) 12%, var(--bg-card));
+  border-left: 3px solid var(--yellow);
+  border-radius: 0 8px 8px 0;
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* The Study picker's copy sits in normal block flow under its heading rather
+   than in a flex column with a gap, so it carries its own spacing. */
+.session-start-picker > .session-ended-notice {
+  margin: 0 0 14px;
+}
+
+/* --- Live session strip ------------------------------------------------- */
+
+/* Sticky inside .content-area so "End session" stays reachable mid-session
+   without scrolling back up. z-index only has to clear the terminal below it. */
+.bd-live-strip {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+#bd-live-activity {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+/* Rubric 3c (d3): the first move's row in the live strip. flex-basis 100% wraps
+   it beneath the activity name and End; the type mirrors the picker's hint so
+   the sentence reads as the same proposal it was before Start. */
+.bd-live-strip > .bd-live-first-move {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.bd-end-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--red) 12%, var(--bg-card));
+  border: 1px solid var(--red);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.bd-end-error {
+  color: var(--red);
+  font-weight: 650;
+}
+
+/* --- Terminal console --------------------------------------------------- */
+
+.bd-console-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  /* No overflow:hidden. xterm sizes its screen in px via fit(); clipping the
+     container would put part of a live terminal permanently out of reach
+     rather than letting it scroll. */
+}
+
+/* The mount before a session exists. Deliberately given no height: reserving
+   terminal-sized empty space would read as a terminal that failed to paint. */
+.bd-xterm-idle {
+  min-height: 0;
+}
+
+/* The console's one-line status ("Connected · kiro"). It had no rule, so it
+   rendered as large bold text over the terminal. */
+.bd-console-panel .agent-console-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 8px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+/* The Pomodoro on the session strip (the big timer block steps aside while a
+   session is live). */
+.bd-live-timer {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-live-timer.running { color: var(--accent); }
+
+.bd-live-timer-phase {
+  color: var(--green);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+/* --- Live session: the agent's screen ------------------------------------ */
+
+/* While a Body Double session is live the view is the agent's screen: the
+   session strip, then the console filling the rest of the window, with Capture
+   folded to one row beneath it. Positioned like the Study view's
+   .session-active-layout (absolute, inset 0 inside .content-area), which is
+   what gives the column a definite height for the console to fill. Reported
+   2026-09-28: "a very 'busy' screen with the agent not being a clear central
+   focus" -- measured, the terminal started 432px down the content area and ran
+   below the window. */
+.body-double-view.bd-live {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+/* The floor sits on the SECTION, not the console. With it on the console, a
+   short window with Capture open shrank the section to 201px while the console
+   kept 240px, so the console spilled 90px under the note form. On the section
+   (strip + console) the view scrolls instead of overlapping. */
+.bd-live > .bd-live-section {
+  flex: 1 1 0;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bd-live .bd-live-strip {
+  margin-bottom: 0;
+}
+
+.bd-live .bd-console-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bd-live .bd-console-panel > .agent-console {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.bd-live #bd-capture {
+  flex: none;
+}
+
+/* Folded during a live session: one row (title, tabs, Open notes) rather than
+   a stacked card, so it costs the console as little height as possible. */
+.bd-live #bd-capture.collapsed {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+}
+
+.bd-live #bd-capture.collapsed > .bd-card-head,
+.bd-live #bd-capture.collapsed > .bd-tabs {
+  align-self: auto;
+}
+
+/* The floating Park-a-thought button sits over the page's bottom-right corner,
+   which during a live session is the terminal's last line. Capture's Park tab
+   is in the row under the console, and the P shortcut still opens the dialog. */
+body:has(.body-double-view.bd-live) .quick-park-btn {
+  display: none;
+}
+
+/* The floating Pomodoro widget (fixed, top-right) landed exactly on the strip's
+   End button once the strip moved to the top of the view, and a click on End
+   hit the widget. While a Body Double session is live the strip IS the timer
+   (time, Start/Pause/Resume, Break), so the widget steps aside; it returns on
+   every other view, and ending the session stops the timer as before. */
+body:has(.body-double-view.bd-live) .pomodoro {
+  display: none;
+}
+
+/* --- Capture: tabs ------------------------------------------------------ */
+
+.bd-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bd-tab {
+  padding: 7px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.bd-tab:hover { border-color: var(--accent); color: var(--text); }
+
+.bd-tab.active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-card));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.bd-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* --- Capture: note and park forms --------------------------------------- */
+
+/* Wrapping row, not a column: the forms have no wrapper elements to group
+   with (the markup is flat), so the short controls pair up on a line and the
+   full-measure ones claim their own via flex-basis:100% below. */
+#bd-note-form,
+#bd-park-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+#bd-note-form > input[type="text"],
+#bd-note-form > textarea,
+#bd-note-form > #bd-note-preview,
+#bd-park-form > input[type="text"],
+#bd-park-form > textarea {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* .picker-select is width:100%, which on a flex line means a whole row each.
+   These three are short choices and belong side by side. */
+#bd-capture-body .picker-select,
+.bd-confidence select {
+  width: auto;
+  min-width: 118px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+}
+
+/* THE white-box fix. Scoped to this surface rather than a bare `textarea`
+   selector, per the no-new-global-bare-selectors rule. An unstyled textarea
+   paints white-on-white with a system serif; these are the only text inputs
+   in the panel that were not inheriting anything. */
+.body-double-view textarea,
+.body-double-view input[type="text"] {
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.body-double-view textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.body-double-view textarea::placeholder,
+.body-double-view input[type="text"]::placeholder {
+  color: var(--text-muted);
+}
+
+.body-double-view textarea:focus,
+.body-double-view input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.bd-confidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Rendered markdown preview: a reading surface, so it gets the card inset
+   treatment rather than sitting flush against the form controls. */
+#bd-note-preview {
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+/* Sits after the primary button on the same flex line — push it clear. */
+#bd-note-saved,
+#bd-park-saved {
+  margin-left: 2px;
+}
+
+@media (max-width: 600px) {
+  .bd-card { padding: 14px; }
+  .bd-primary-btn { width: 100%; }
+}
+
+
+/* ---------------------------------------------------------------------------
+ * "Plan with architect" (#14, design §5) — the Plans view's second door, and
+ * the purpose label on the Study Session console.
+ * ------------------------------------------------------------------------- */
+
+/* Screen-reader-only text: the subject field's label is spoken, not shown —
+   the placeholder carries the visible hint, and a placeholder alone is not a
+   label. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Separates the two doors in one toolbar row: manual on the left, the
+   architect on the right. Collapses with the row when it wraps. */
+.plans-toolbar-divider {
+  flex: 1 1 12px;
+  min-width: 12px;
+}
+
+.plan-architect-subject-field {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 260px;
+  min-width: 160px;
+}
+
+.plan-architect-subject {
+  font-size: 0.85rem;
+  padding: 8px 10px;
+}
+
+.plan-architect-btn[aria-busy="true"] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+/* Live status region beside the button: says what is happening or why it did
+   not, in the same voice as the rest of the toolbar. */
+.plan-architect-status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  flex: 1 1 100%;
+}
+
+.plan-architect-status:empty {
+  display: none;
+}
+
+.plan-architect-hint {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  margin: -6px 0 16px;
+}
+
+/* The architect door's optional brain dump (#14, D-B): a compact sibling of
+   the manual form's textarea, below the toolbar row, so the door stays one
+   click and the dump stays optional. */
+.plan-architect-braindump-field {
+  display: block;
+  margin: -6px 0 18px;
+}
+
+.plan-architect-braindump {
+  min-height: 4.5em;
+  font-size: 0.85rem;
+}
+
+/* The console's purpose label: a pill next to the title, only for a planning
+   session (x-show), so a focus console renders exactly as before. */
+.agent-console-purpose {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Labs (module-contract v1, lane W). One view: installed modules -> decks ->
+   tasks, each task a card with its prompt, its "done when" criteria and ONE
+   Start button; a live-drill strip above with the exact CLI commands and the
+   cancel. Calm by design (C7): no counters, no badges beyond the single "live"
+   tag, generous spacing, and a visible focus ring so Tab / Shift-Tab traversal
+   is obvious on every control (Persona A, design.md §6).
+   --------------------------------------------------------------------------- */
+.labs-view {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 0 48px;
+}
+
+.labs-error {
+  margin-top: 12px;
+  padding: 10px;
+  background: rgba(247, 118, 142, 0.1);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  color: var(--red);
+  font-size: 0.9rem;
+}
+
+.labs-active {
+  margin: 16px 0 24px;
+  padding: 16px 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.labs-active h3 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+.labs-active h3 code,
+.labs-task-id,
+.labs-deck h4 code,
+.labs-module h3 small code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  color: var(--accent);
+}
+
+.labs-commands {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+.labs-commands li {
+  margin: 6px 0;
+}
+
+.labs-commands code {
+  display: inline-block;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  user-select: all;
+}
+
+.labs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.labs-cancel {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.labs-agent {
+  margin: 8px 0 20px;
+}
+
+.labs-module {
+  margin: 24px 0 0;
+}
+
+.labs-module h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+}
+
+.labs-module h3 small {
+  font-size: 0.8rem;
+}
+
+.labs-deck {
+  margin: 10px 0 0;
+}
+
+.labs-deck h4 {
+  margin: 10px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.labs-task {
+  padding: 16px 20px;
+  margin: 10px 0;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.labs-task.active {
+  border-color: var(--green);
+}
+
+.labs-task-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.labs-task-live {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.labs-prompt {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.labs-criteria {
+  margin: 0 0 14px;
+  font-size: 0.9rem;
+}
+
+.labs-criteria-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.labs-criteria ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.labs-start {
+  width: auto;
+  padding: 10px 18px;
+  font-size: 0.95rem;
+}
+
+/* Keyboard-only traversal must be visible on every Labs control. */
+.labs-view button:focus-visible,
+.labs-view select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .labs-view {
+    padding: 0 8px 48px;
+  }
+
+  .labs-start {
+    width: 100%;
+  }
+}

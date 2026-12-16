@@ -1,0 +1,9 @@
+schema: spec-driven
+created: 2026-12-13
+# Read by scripts/check-release-consistency.py (validate_openspec_changes_shipped): a change with
+# commits since the last tag must be archived or carry a reason here. `x-deferred` is this
+# repository's release-gate key (OpenSpec's reserved `x-` namespace), not an OpenSpec field.
+x-deferred: >-
+  Planning-only change: proposal, requirements, design and tasks drafted 2026-12-13 from issues
+  0017, 0018 and 0019. 0 of 55 tasks are done, no code exists and nothing in it ships in the
+  next release. Section 10 (evidence bodies stored once) waits for its own detailed design.

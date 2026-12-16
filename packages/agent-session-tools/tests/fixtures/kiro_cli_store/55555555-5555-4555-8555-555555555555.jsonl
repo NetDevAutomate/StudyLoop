@@ -1,0 +1,2 @@
+{"version": "v1", "kind": "Prompt", "data": {"message_id": "msg-user-0001", "content": [{"kind": "text", "data": "What is a Python decorator? (synthetic)"}], "meta": {"timestamp": 1790000300}}}
+{"version": "v1", "kind": "AssistantMessage", "data": {"message_id": "msg-asst-0001", "content": [{"kind": "text", "data": {"modelId": "claude-opus-5.5", "text": "A decorator is... (synthetic mentor reply)", "signature": null, "redactedContent": []}}]}}

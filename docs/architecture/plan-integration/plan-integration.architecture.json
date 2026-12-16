@@ -1,0 +1,419 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Study plans through one seam",
+    "output": "plan-integration.html",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "adapters",
+        "label": "Adapters through the seam",
+        "focus": [
+          "cli",
+          "web",
+          "mcp",
+          "seam"
+        ],
+        "note": "CLI, Web routes and the nine MCP plan tools reach study plans only through PlanApplication (D-2, D-6)."
+      },
+      {
+        "id": "seam-internals",
+        "label": "What the seam owns",
+        "focus": [
+          "seam",
+          "authoring",
+          "store",
+          "evaluation",
+          "index"
+        ],
+        "note": "The readiness gate, the atomic document write, the checkpoint writer and the derived index are internal to the seam."
+      },
+      {
+        "id": "now-consumer",
+        "label": "Plan-aware now (#10)",
+        "focus": [
+          "now",
+          "seam"
+        ],
+        "note": "One get_active_guidance(today=) read per recommendation; a bounded bias, never a filter; four surfaces render one result (D-5, D-16)."
+      },
+      {
+        "id": "purpose-path",
+        "label": "Planning purpose (#13, #14)",
+        "focus": [
+          "web",
+          "architect",
+          "mcp",
+          "seam"
+        ],
+        "note": "purpose=planning \u2192 the seam's brief \u2192 the architect persona. The click creates no plan; MCP tools when the harness attaches the server."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "CLI",
+      "sublabel": "studyloop plan \u2026 \u00b7 studyloop now",
+      "pos": [
+        40,
+        30
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web routes",
+      "sublabel": "/api/plans \u00b7 /api/session/start",
+      "pos": [
+        270,
+        30
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "architect",
+      "type": "external",
+      "label": "architect session",
+      "sublabel": "plan-architect persona + brief \u00b7 PTY | ACP",
+      "pos": [
+        560,
+        30
+      ],
+      "size": [
+        230,
+        64
+      ],
+      "tag": "purpose=planning"
+    },
+    {
+      "id": "mcp",
+      "type": "frontend",
+      "label": "MCP plan tools",
+      "sublabel": "nine plan tools + record_plan_learning",
+      "pos": [
+        880,
+        30
+      ],
+      "size": [
+        210,
+        64
+      ],
+      "tag": "32-tool inventory"
+    },
+    {
+      "id": "seam",
+      "type": "backend",
+      "label": "PlanApplication",
+      "sublabel": "browse \u00b7 inspect \u00b7 prepare_planning \u00b7 get_active_guidance \u00b7 apply \u00b7 assess",
+      "pos": [
+        270,
+        182
+      ],
+      "size": [
+        440,
+        80
+      ],
+      "tag": "one readiness gate"
+    },
+    {
+      "id": "now",
+      "type": "backend",
+      "label": "now engine",
+      "sublabel": "build_now_plan \u00b7 four surfaces, one result",
+      "pos": [
+        880,
+        182
+      ],
+      "size": [
+        210,
+        64
+      ],
+      "tag": "plan-aware (#10)"
+    },
+    {
+      "id": "authoring",
+      "type": "backend",
+      "label": "authoring.py",
+      "sublabel": "draft \u00b7 readiness \u00b7 interview \u00b7 seed",
+      "pos": [
+        60,
+        340
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "store",
+      "type": "backend",
+      "label": "store.py",
+      "sublabel": "atomic Markdown write",
+      "pos": [
+        340,
+        340
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "evaluation",
+      "type": "backend",
+      "label": "evaluation.py",
+      "sublabel": "evaluate_and_record",
+      "pos": [
+        620,
+        340
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "index",
+      "type": "backend",
+      "label": "index.py",
+      "sublabel": "derived index \u00b7 checkpoint log",
+      "pos": [
+        900,
+        340
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "docs",
+      "type": "database",
+      "label": "study-plans/*.md",
+      "sublabel": "source of truth",
+      "pos": [
+        340,
+        480
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
+      "id": "sessionsdb",
+      "type": "database",
+      "label": "sessions.db",
+      "sublabel": "study_plans \u00b7 study_plan_checkpoints",
+      "pos": [
+        900,
+        480
+      ],
+      "size": [
+        190,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "Architecture guard (D-6): adapters import only application / views / intents / errors / boundaries",
+      "wraps": [
+        "cli",
+        "web",
+        "mcp"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "studyloop.planning \u2014 internal to the seam",
+      "wraps": [
+        "authoring",
+        "store",
+        "evaluation",
+        "index"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cli-seam",
+      "from": "cli",
+      "to": "seam",
+      "label": "browse \u00b7 inspect \u00b7 apply \u00b7 assess",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        180,
+        126
+      ]
+    },
+    {
+      "id": "web-seam",
+      "from": "web",
+      "to": "seam",
+      "label": "browse \u00b7 inspect \u00b7 apply \u00b7 assess",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        370,
+        116
+      ]
+    },
+    {
+      "id": "web-architect",
+      "from": "web",
+      "to": "architect",
+      "label": "purpose=planning: prepare_planning \u2192 brief",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        515,
+        108
+      ]
+    },
+    {
+      "id": "architect-mcp",
+      "from": "architect",
+      "to": "mcp",
+      "label": "plan tools when the harness attaches the server",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelAt": [
+        835,
+        108
+      ]
+    },
+    {
+      "id": "mcp-seam",
+      "from": "mcp",
+      "to": "seam",
+      "label": "browse \u00b7 inspect \u00b7 prepare_planning \u00b7 apply \u00b7 assess",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelSegment": 1
+    },
+    {
+      "id": "now-seam",
+      "from": "now",
+      "to": "seam",
+      "label": "get_active_guidance(today=)",
+      "variant": "emphasis",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelAt": [
+        795,
+        260
+      ]
+    },
+    {
+      "id": "seam-authoring",
+      "from": "seam",
+      "to": "authoring",
+      "label": "readiness() on the resulting document",
+      "fromSide": "left",
+      "toSide": "top"
+    },
+    {
+      "id": "seam-store",
+      "from": "seam",
+      "to": "store",
+      "label": "load \u00b7 save \u00b7 delete",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 40
+    },
+    {
+      "id": "seam-evaluation",
+      "from": "seam",
+      "to": "evaluation",
+      "label": "evaluate_plan \u00b7 evaluate_and_record",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelSegment": 1
+    },
+    {
+      "id": "seam-index",
+      "from": "seam",
+      "to": "index",
+      "label": "checkpoint_history \u00b7 reindex",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelSegment": 1,
+      "labelDx": 150
+    },
+    {
+      "id": "store-docs",
+      "from": "store",
+      "to": "docs",
+      "label": "<id>.md, tmp + rename",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 24
+    },
+    {
+      "id": "evaluation-index",
+      "from": "evaluation",
+      "to": "index",
+      "label": "record_checkpoint",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDy": -14
+    },
+    {
+      "id": "index-db",
+      "from": "index",
+      "to": "sessionsdb",
+      "label": "upsert \u00b7 append",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 24
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Six seam operations",
+      "items": [
+        "browse \u00b7 inspect \u00b7 prepare_planning \u2192 frozen views",
+        "get_active_guidance(today=) \u2192 one per active plan",
+        "apply \u2192 PlanDetail | DeleteResult \u00b7 assess \u2192 result"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Nine MCP plan tools",
+      "items": [
+        "list \u00b7 get \u00b7 get_planning_interview \u00b7 create \u00b7 update",
+        "set_status is readiness-gated \u00b7 set_milestone is a set",
+        "evaluate: preview | record \u00b7 delete: confirmed=true"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Plan-aware now, not automatic",
+      "items": [
+        "a bounded bias, never a filter; no plan \u2192 the golden",
+        "no live-session binding, no plan id on session state",
+        "no session-driven checkpoints or milestones; no single-active rule"
+      ]
+    }
+  ]
+}

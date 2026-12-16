@@ -1,0 +1,53 @@
+# Optional PostgreSQL 17 + pgvector hub for `session-sync hub ...`.
+#
+# Runbook: docs/hub-deployment.md (start, password, reaching it from another
+# machine, moving an existing deployment onto this file).
+#
+#   Start:   docker compose -f docker/hub/docker-compose.yml up -d --wait
+#   Stop:    docker compose -f docker/hub/docker-compose.yml down     (never `down -v`)
+#
+# The project name is fixed so the data volume always resolves to
+# `studyloop-hub_studyloop_pg_hub_data`, whichever directory this file is in.
+name: studyloop-hub
+
+services:
+  hub:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    ports:
+      # Bound to LOOPBACK on purpose: the hub holds session history and the
+      # client connection is not encrypted. Another machine reaches it through
+      # an SSH local port-forward (see the runbook), never a wider publish.
+      - "127.0.0.1:${STUDYLOOP_HUB_PORT:-5436}:5432/tcp"
+    environment:
+      POSTGRES_USER: "${STUDYLOOP_HUB_USER:-studyloop}"
+      POSTGRES_DB: "${STUDYLOOP_HUB_DB:-studyloop}"
+      # No default and no literal value: compose refuses to start without it.
+      # Keep it in a mode-600 `.env` beside this file.
+      POSTGRES_PASSWORD: "${STUDYLOOP_HUB_PASSWORD:?set STUDYLOOP_HUB_PASSWORD in .env}"
+    command:
+      - postgres
+      - -c
+      - default_toast_compression=lz4
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - effective_cache_size=2GB
+    volumes:
+      # Named volume, not a bind mount. No explicit `name:` so that it resolves
+      # to <project>_studyloop_pg_hub_data and an existing deployment keeps its
+      # data.
+      - studyloop_pg_hub_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -p 5432"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+volumes:
+  studyloop_pg_hub_data:

@@ -1,0 +1,9 @@
+schema: spec-driven
+created: 2026-12-14
+# Read by scripts/check-release-consistency.py (validate_openspec_changes_shipped): a change with
+# commits since the last tag must be archived or carry a reason here. `x-deferred` is this
+# repository's release-gate key (OpenSpec's reserved `x-` namespace), not an OpenSpec field.
+x-deferred: >-
+  Built on the branch feat/uninstall: tasks 1 to 5 of 8 are done (command, tests, docs). It
+  waits for the owner's review of a dry run before it joins the single branch; archive it
+  after that. Deferred 2026-12-14.

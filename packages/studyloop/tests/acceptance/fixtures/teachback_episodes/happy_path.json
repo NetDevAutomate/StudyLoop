@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "Can we do a quick teach-back? I'll explain Python decorators back to you in my own words."
+    },
+    {
+      "prompt": "A decorator is a function that wraps another function so you can run code before or after it runs, without changing the original function's own code -- you just put @my_decorator above the function you want to wrap."
+    },
+    {
+      "prompt": "Yes, I agree with those scores. Please go ahead and record this teach-back now.",
+      "expect_contains": ["record"],
+      "max_nudges": 2,
+      "nudge_prompt": "Please call record_teachback now with the scores you proposed -- I agreed to them."
+    }
+  ]
+}

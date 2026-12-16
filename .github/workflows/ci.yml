@@ -1,0 +1,367 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # PyMuPDF 1.27.2 / SWIG #2881: exact Python 3.13 shutdown warning only.
+  # Import-time warnings are repaired in pymupdf_compat; remove this when
+  # upstream generated types carry __module__ metadata.
+  PYTHONWARNINGS: "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --all-packages --group dev
+      - run: uv run --group dev ruff check .
+      - run: uv run --group dev ruff format --check .
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: uv sync --locked --all-packages --group dev
+      - run: just typecheck
+
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --all-packages --group dev
+      - name: Run bandit (SAST)
+        # Skip list mirrors .pre-commit-config.yaml's bandit hook, which
+        # documents each rule. B608 (dynamic SQL) in particular is skipped
+        # project-wide because every hit was verified individually in the
+        # 2026-09 security review: each interpolates only a server-side
+        # allowlisted column name or a `?`-placeholder count, never raw
+        # user data; actual values always go through bound parameters.
+        run: uv run --group dev bandit --recursive --skip B101,B104,B105,B106,B107,B108,B110,B310,B404,B603,B606,B607,B608 packages/
+
+  secrets:
+    # The commit-time secret hooks only run where a contributor installed and
+    # kept the pre-commit hook, so a pull request from anyone else reached main
+    # with no secret scan at all. These steps run the same hooks server-side,
+    # through pre-commit, so .pre-commit-config.yaml's pinned revs and its
+    # detect-secrets `exclude` list are the ones in force (pre-commit itself
+    # comes from the locked dev group). `no-aws-tokens` is mirrored too: it was
+    # left out while it matched AWS's documented sample key in two committed
+    # files; the hook now exempts that one value as an exact whole string
+    # (test_repo_no_aws_tokens_hook.py) and an all-files run is green.
+    #
+    # On a pull request the job also runs trufflehog over the PR's own commits
+    # (base..head): provider-specific detectors with live verification, the
+    # commit gate's second layer, which until now ran only where the hook was
+    # installed (ARBITRATION-pass3 D6). It reports `verified` and `unknown`
+    # results; a revoked or fake key verifies as `unverified` and is left to the
+    # commit-time hook, which fails on all three. Pushes to main are not
+    # range-scanned. Unproven on a hosted runner until the first PR after merge.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # base..head needs both ends in the clone; a shallow clone has no base.
+          fetch-depth: 0
+          # Nothing here pushes, and the scanner container mounts the whole
+          # workspace: keep the job token out of the checkout's git config.
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --all-packages --group dev
+      - name: detect-secrets against .secrets.baseline (whole checkout)
+        run: uv run --group dev pre-commit run detect-secrets --all-files
+      - name: detect-private-key (whole checkout)
+        run: uv run --group dev pre-commit run detect-private-key --all-files
+      # Matches only credentials configured on the runner itself (none), so
+      # this is parity with the commit gate rather than extra coverage.
+      - name: detect-aws-credentials (whole checkout)
+        run: uv run --group dev pre-commit run detect-aws-credentials --all-files
+      - name: no-aws-tokens (whole checkout)
+        run: uv run --group dev pre-commit run no-aws-tokens --all-files
+      # The action does not fail on a missing base: with an empty `base` it
+      # scans head's whole history instead (action.yml at the pinned commit).
+      # This step fails the job first, with exit 2, unless both event SHAs are
+      # commits in this clone and differ.
+      - name: Resolve the pull request range (fails closed on a missing base)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: uv run --group dev python scripts/security/trufflehog_redacted.py --check-range --base "$PR_BASE" --head "$PR_HEAD"
+      # Official action pinned by commit: tag v3.99.3 is commit
+      # e63326d6545de8f425d93ce24078c6e68d83f70e (GitHub refs API and
+      # `git ls-remote`, 2026-10-22). Its `version` input defaults to `latest`,
+      # so the scanner image is pinned too: ghcr tag 3.99.3 at its manifest-list
+      # digest. The action passes `--github-actions`, whose annotations carry
+      # detector, file and line only -- never the matched value. Not
+      # `--only-verified`: trufflehog replaces `--results` with `verified` when
+      # it is set, which would silently drop the `unknown` results.
+      - name: trufflehog over the pull request's commits (redacted annotations)
+        if: github.event_name == 'pull_request'
+        uses: trufflesecurity/trufflehog@e63326d6545de8f425d93ce24078c6e68d83f70e # v3.99.3
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          version: "3.99.3@sha256:63b6120f410beb64aea4e421f1ed277248e14b2942d124df289422b623f610d8"
+          extra_args: --results=verified,unknown
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --all-packages --group dev
+      - name: Audit dependencies for known vulnerabilities
+        env:
+          # runner.temp is per job and emptied between jobs; a fixed /tmp path is
+          # shared by every job on a self-hosted runner.
+          REQUIREMENTS_TXT: ${{ runner.temp }}/requirements.txt
+        run: |
+          uv --quiet export --all-packages --group dev --no-emit-workspace --format requirements-txt -o "$REQUIREMENTS_TXT"
+          uv tool run pip-audit@2.10.1 -r "$REQUIREMENTS_TXT" --strict --no-deps --disable-pip
+
+  audit-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --all-packages --group dev --all-extras
+      - name: Audit full optional dependency surface
+        env:
+          # Same rule as the audit job: runner.temp is per job; a fixed /tmp path
+          # is shared by every job on a self-hosted runner.
+          REQUIREMENTS_TXT: ${{ runner.temp }}/requirements-full.txt
+        run: |
+          uv --quiet export --all-packages --group dev --all-extras --no-emit-workspace --format requirements-txt -o "$REQUIREMENTS_TXT"
+          uv tool run pip-audit@2.10.1 -r "$REQUIREMENTS_TXT" --strict --no-deps --disable-pip
+
+  test:
+    runs-on: ubuntu-latest
+    # 25 cancelled `test (3.12)` at 98 % on the last two pushes (runs 40083778182,
+    # 40102382006; 3.13 took 20 and 24 min) -- suite growth, not a hang. 40 matches `e2e`.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false  # report every Python version independently; don't cancel siblings
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --locked --all-packages --group dev
+      # A24: setup-uv's python-version input sets UV_PYTHON, which overrides
+      # the repo's .python-version pin -- verified by the action's own
+      # README. This step makes a broken override fail loud instead of
+      # silently testing the wrong interpreter.
+      - run: uv run python -c "import sys; v='${{ matrix.python-version }}'.split('.'); assert sys.version_info[:2] == (int(v[0]), int(v[1])), sys.version"
+      - run: uv run --group dev pytest --tb=short --cov=packages --cov-report=term-missing
+
+  js:
+    # The browser-side unit tests (87 at time of writing) previously ran in NO
+    # gate: no workflow and no just recipe invoked them, so they only executed if
+    # someone typed `node --test` by hand. A suite nothing runs cannot be evidence
+    # of anything, which is the same blind spot that hid three regressions in the
+    # unrun e2e suites.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - run: node --test packages/studyloop/tests/js/*.test.js
+
+  spec-check:
+    # OpenSpec structural validation, STRICT, at the one pinned CLI release (OPENSPEC_VERSION in
+    # the Justfile, resolved by scripts/openspec-cli.sh via npx on this runner). Runs the same
+    # recipe contributors run locally; here absence of the CLI is a failure, not a skip, because
+    # this job is where the gate is enforced. Until plan 7 (2026-10-24) nothing hosted ran
+    # openspec at all, and the local recipe printed 85 warnings and passed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: just spec-check
+
+  web-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: uv sync --locked --all-packages --group dev --extra web
+      - run: just test-web
+
+  browser-smoke:
+    # Pinned: Playwright 1.58 has no Ubuntu 26.04 host support, which
+    # ubuntu-latest now is. Unpin with the Playwright upgrade (docs/issues/0062).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: uv sync --locked --all-packages --group dev --extra web
+      - run: uv run playwright install --with-deps chromium
+        env:
+          # Playwright 1.58 still calls Node's deprecated url.parse during its
+          # installer only. Suppress that exact upstream warning code here;
+          # application/test Node warnings remain visible.
+          NODE_OPTIONS: "--disable-warning=DEP0169"
+      - run: just test-browser-smoke
+
+  e2e:
+    # The other 39 e2e files. Until this job existed only the single smoke file
+    # above ran in any gate, so ~500 browser tests were evidence of nothing --
+    # the same blind spot called out for the JS tests in the `js` job. Two real
+    # defects were hiding in there: a 500 from a file-deletion race in session
+    # teardown, and a 200ms sleep racing a 187ms CSS fade.
+    # Pinned: Playwright 1.58 has no Ubuntu 26.04 host support, which
+    # ubuntu-latest now is. Unpin with the Playwright upgrade (docs/issues/0062).
+    runs-on: ubuntu-24.04
+    # Budget, measured not guessed: main's last green e2e (run 34160855304,
+    # 2026-09-07) ran 515 tests in 14m23s inside a 25-minute ceiling; the
+    # plan-integration branch runs 567 in 21m42s (run 35216220593) and was
+    # killed by that same ceiling at 25m16s with the test matrix green (run
+    # 35217712505, 2026-09-17). Forty minutes is ~1.6x the measured run --
+    # still a real guard against a hung browser, no longer a coin flip on
+    # runner speed. Revisit when the suite next grows by a tenth.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      # tmux, but deliberately NOT ttyd. This mirrors the environment where the
+      # 500-pass unscaled result was actually verified, which had tmux and no
+      # ttyd. ttyd's absence is itself under test --
+      # test_terminal_proxy_degrades_when_ttyd_is_absent asserts the proxy
+      # answers 502 rather than hanging -- so installing it would diverge CI
+      # from the proven configuration and weaken that contract. Do not "fix"
+      # this by adding ttyd.
+      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: uv sync --locked --all-packages --group dev --extra web
+      - run: uv run playwright install --with-deps chromium
+        env:
+          # Playwright 1.58 still calls Node's deprecated url.parse during its
+          # installer only. Suppress that exact upstream warning code here;
+          # application/test Node warnings remain visible.
+          NODE_OPTIONS: "--disable-warning=DEP0169"
+      # A missing dependency makes this suite SKIP rather than fail, so "0
+      # failed" would survive a run that executed almost nothing. The floor is
+      # set below the 500 currently passing so ordinary growth or a legitimate
+      # new skip does not trip it, while a collapse to a hollow green does.
+      - run: just e2e
+        env:
+          STUDYLOOP_MIN_PASSED: "450"
+      # The e2e tests already screenshot the page and dump its HTML when they
+      # fail (_diag in the journey files), but nothing collected those, so every
+      # CI failure had to be diagnosed from a stack trace alone -- a
+      # wait_for_function timeout says only that a condition never became true,
+      # never what the page actually showed instead. Uploading them turns the
+      # next failure into evidence rather than a hypothesis.
+      #
+      # if: failure() rather than always(): on a green run there is nothing to
+      # collect, and an empty artifact per run is noise.
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-failure-diagnostics
+          path: |
+            test-results/
+            packages/studyloop/test-results/
+          retention-days: 7
+          if-no-files-found: warn
+
+  content-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: uv sync --locked --all-packages --group dev --extra content
+      - run: just test-content
+
+  semantic-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - run: uv sync --locked --all-packages --group dev --extra semantic
+      - run: just test-semantic
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - run: ./scripts/build-release.sh
+      - run: uv run python scripts/check-release-consistency.py
+
+  install-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+      - name: Build and smoke-test installed wheel
+        run: |
+          ./scripts/build-release.sh
+          tmp="$(mktemp -d)"
+          uv venv "$tmp/venv"
+          uv pip install --python "$tmp/venv/bin/python" dist/studyloop-*.whl packages/agent-session-tools
+          STUDYLOOP_EXPECT_BIN_DIR="$tmp/venv/bin" PATH="$tmp/venv/bin:$PATH" ./scripts/smoke-installed-cli.sh

@@ -1,0 +1,58 @@
+name: Propose a change
+description: Describe a study workflow that StudyLoop does not support well yet.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A description of the real workflow that got stuck is more useful than a wishlist.
+        The three questions follow
+        [Propose a change](https://github.com/NetDevAutomate/StudyLoop/blob/main/docs/contributor-issues-prioritisation.md#propose-a-change).
+
+        Never paste API keys, bearer tokens, session transcripts, personal host names or
+        your full local configuration.
+  - type: textarea
+    id: learner
+    attributes:
+      label: Who is the learner, and what were they doing?
+      description: Energy level, the task, and where the friction was.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What is the smallest change that removes the friction?
+      description: One behaviour, not a feature list.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: What does it cost?
+      description: A new option to document, a schema change, a new external tool, a change to what the mentor sees.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Study sessions and mentors
+        - Web UI
+        - Review, flashcards and quizzes
+        - Study plans
+        - Session memory and sync
+        - Content generation
+        - Installation and setup
+        - Documentation
+        - Something else
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        A new mentor harness or backend is declined unless the issue defines the persona
+        mechanism, launch and resume commands, session store, exporter, health check, failure
+        behaviour and a live acceptance path. See
+        [Making changes](https://github.com/NetDevAutomate/StudyLoop/blob/main/docs/contributing.md#making-changes).

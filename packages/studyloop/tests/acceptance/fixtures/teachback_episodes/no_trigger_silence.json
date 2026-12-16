@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "What time is it where you are?"
+    },
+    {
+      "prompt": "Never mind, just curious -- let's not study anything specific right now, I just wanted to say hi."
+    }
+  ]
+}

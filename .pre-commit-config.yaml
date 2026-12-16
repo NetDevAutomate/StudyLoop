@@ -1,0 +1,139 @@
+repos:
+- repo: https://github.com/pre-commit/pre-commit-hooks
+  rev: v6.0.0
+  hooks:
+  # Vendored third-party assets are byte-pinned: vendor/MANIFEST records each
+  # file's upstream sha256 and test_vendor_manifest.py fails on any drift, so
+  # the whitespace fixers must not "repair" a missing final newline or trailing
+  # space in a minified bundle (found by an all-files run, 2026-10-22: eight
+  # vendored files would have been rewritten and the manifest guard went red).
+  - id: trailing-whitespace
+    exclude: ^packages/studyloop/src/studyloop/web/static/vendor/
+  - id: end-of-file-fixer
+    exclude: ^packages/studyloop/src/studyloop/web/static/vendor/
+  - id: check-yaml
+    exclude: mkdocs.yml
+  - id: check-added-large-files
+    args:
+    - --maxkb=500
+  - id: check-merge-conflict
+  - id: detect-private-key
+  - id: detect-aws-credentials
+    args:
+    - --allow-missing-credentials
+- repo: https://github.com/astral-sh/ruff-pre-commit
+  rev: v0.15.5
+  hooks:
+  - id: ruff
+    args:
+    - --fix
+  - id: ruff-format
+- repo: https://github.com/Yelp/detect-secrets
+  rev: v1.5.0
+  hooks:
+  - id: detect-secrets
+    args:
+    - --baseline
+    - .secrets.baseline
+    # UAT hash-pin registries (tests/acceptance/uat/data/*_registry.json,
+    # council D-22/kimi F12-F13) store nothing but sha256 content hashes,
+    # by design -- exactly what a "Hex High Entropy String" detector is
+    # built to flag, and exactly what it should ignore here: there is no
+    # secret to leak, only a pinned digest of a committed, public file.
+    # Plan-integration receipts (docs/architecture/plan-integration/receipts/*.json)
+    # are the same class: the verification receipt records the golden fixture's
+    # sha256 and the UAT redacted summary carries the rubric hash and the
+    # private bundle's manifest digest (council D-22) -- every one a digest the
+    # redaction rules allow out precisely because it identifies without revealing.
+    # Learning-tier receipts (2026-09-19) are the same class: pre-registration
+    # fingerprints.
+    exclude: |
+      (?x)^(
+        packages/studyloop/tests/acceptance/uat/data/.*_registry\.json|
+        docs/architecture/plan-integration/receipts/.*\.json|
+        docs/architecture/learning-tier/receipts/.*\.json
+      )$
+- repo: https://github.com/PyCQA/bandit
+  rev: 1.8.3
+  hooks:
+  - id: bandit
+    name: bandit (SAST)
+    args:
+    - --recursive
+    # CLI tool: list-form subprocess argv to fixed binaries (B603/B606/B607),
+    # the stdlib subprocess import itself (B404), test-fixture/doctor-output
+    # strings that merely look like credentials (B105-107), try/except:pass
+    # on documented best-effort paths (B110), urllib on fixed local URLs
+    # (B310), --lan's intentional 0.0.0.0 bind (B104), and asserts outside
+    # any request path (B101). B602 (shell=True) has its one real hit
+    # suppressed with a specific `# nosec B602` (practice.py) rather than
+    # skipped here. B608 (dynamic SQL) is skipped project-wide because every
+    # hit -- verified individually, see agents/02-security.md in the 2026-09
+    # remediation review -- interpolates only a server-side allowlisted
+    # column name or a `?`-placeholder count; actual values always go
+    # through bound parameters, so there is no real SQL-injection surface
+    # for this rule to catch here.
+    - --skip
+    - B101,B104,B105,B106,B107,B108,B110,B310,B404,B603,B606,B607,B608
+    - packages/
+- repo: local
+  hooks:
+  - id: check-commit-author
+    name: Check commit author is NetDevAutomate
+    entry: >-
+      bash -c '
+      author="${GIT_AUTHOR_NAME:-$(git config user.name)}";
+      email="${GIT_AUTHOR_EMAIL:-$(git config user.email)}";
+      cname="${GIT_COMMITTER_NAME:-$(git config user.name)}";
+      cemail="${GIT_COMMITTER_EMAIL:-$(git config user.email)}";
+      if [ "$author" != "NetDevAutomate" ] || [ "$email" != "andy.taylor@mail.com" ] ||
+      [ "$cname" != "NetDevAutomate" ] || [ "$cemail" != "andy.taylor@mail.com" ]; then
+      echo "ERROR: Commits must be authored by NetDevAutomate <andy.taylor@mail.com>";
+      echo "  author:    $author <$email>";
+      echo "  committer: $cname <$cemail>";
+      echo "Fix: git config user.name NetDevAutomate && git config user.email andy.taylor@mail.com";
+      echo "(and do not pass --author or set GIT_AUTHOR_NAME/GIT_COMMITTER_NAME)";
+      exit 1; fi'
+    language: system
+    always_run: true
+    pass_filenames: false
+    stages: [pre-commit]
+  - id: no-aws-tokens
+    name: Check for AWS tokens
+    # The negative lookahead exempts AWS's documented sample secret access key
+    # (docs.aws.amazon.com, "wJalr...EXAMPLEKEY") as an exact, case-sensitive,
+    # whole value, so openspec/specs/session-export/spec.md can quote it. It is
+    # not a file exclude: a real-shaped key in that file still fails.
+    # Pinned by packages/studyloop/tests/test_repo_no_aws_tokens_hook.py.
+    entry: (?i)(AWS_BEARER_TOKEN\w*|aws_access_key_id|aws_secret_access_key)\s*[=:]\s*["']?(?!(?-i:wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY)(?![A-Za-z0-9/+=]))[A-Za-z0-9/+=]{20,}
+    language: pygrep
+    types:
+    - text
+  # trufflehog (added 2026-09-15): provider-specific credential detectors on the
+  # staged changes -- AWS/Bedrock, GitHub, OpenAI, Anthropic, Slack, ... -- as
+  # a second, independent layer under detect-secrets' entropy heuristics. The
+  # wrapper consumes trufflehog's JSON and prints detector/file/line only; the
+  # raw match is never echoed, so a caught secret cannot leak via the hook's
+  # own output. Fails on all three result states -- `verified`, `unknown` and
+  # `unverified` (a revoked or fake key still leaks the shape of a real one;
+  # test_trufflehog_pinned_image.py pins that against the pinned release).
+  # Under pre-commit the scan is the staged changes; the same command run by
+  # hand also walks commits not reachable from HEAD (wrapper docstring). Binary via mise.
+  # Full-history sweep: `uv run python scripts/security/trufflehog_redacted.py --history`.
+  - id: trufflehog
+    name: trufflehog (staged changes, redacted output)
+    entry: uv run --group dev python scripts/security/trufflehog_redacted.py
+    language: system
+    pass_filenames: false
+    always_run: true
+    stages: [pre-commit]
+  # One hook, the same invocation as `just typecheck`, so the commit-time check
+  # and the release gate cannot disagree. The previous two hooks ran pyright on
+  # each package's src/ only; a test-only type error (R-51) passed the hook and
+  # then failed the gate.
+  - id: pyright
+    name: pyright (workspace, src + tests — same as `just typecheck`)
+    language: system
+    entry: uv run --group dev pyright
+    pass_filenames: false
+    files: ^packages/.*\.py$

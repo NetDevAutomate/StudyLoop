@@ -1,0 +1,95 @@
+name: Bug report
+description: Something in StudyLoop does not work as the documentation says it should.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. The fields follow
+        [Report a bug](https://github.com/NetDevAutomate/StudyLoop/blob/main/docs/contributor-issues-prioritisation.md#report-a-bug).
+
+        Never paste API keys, bearer tokens, session transcripts, personal host names or
+        your full local configuration. Replace real paths, host names and user names
+        with placeholders before you submit.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to do?
+      description: Then the exact command or Web UI action, as typed or clicked.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Two sentences, with the exact error text if there was one.
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Mentor harness
+      description: The AI command-line agent the session used.
+      options:
+        - Not harness-specific
+        - Kiro CLI
+        - Codex
+        - Claude Code
+        - pi
+        - OpenCode
+        - Grok Build
+        - Antigravity CLI
+    validations:
+      required: true
+  - type: dropdown
+    id: kiro
+    attributes:
+      label: Does it reproduce with Kiro CLI?
+      description: Kiro CLI is the documented demo harness.
+      options:
+        - "Yes"
+        - "No"
+        - Not tried
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.2, Ubuntu 24.04, ...
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: The output of `uv run python --version` from the repository root.
+      placeholder: "3.12.8"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: StudyLoop version
+      description: The output of `uv run studyloop --version`, or the commit you installed from.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor report (redacted) and its exit code
+      description: |
+        Run `uv run studyloop doctor --json | sed "s|$HOME|~|g"` from the repository root, read
+        the output once, remove anything private, then paste it. Say which exit code you saw
+        (0, 1 or 2). An issue with no doctor output is better than one with a leaked key.
+      render: json
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots or log lines that help, with private details removed.
+    validations:
+      required: false

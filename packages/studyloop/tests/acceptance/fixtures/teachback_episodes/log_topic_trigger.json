@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "I think I'm starting to get first-class functions in Python -- functions can be passed around just like any other value."
+    },
+    {
+      "prompt": "That's it for today, I need to wrap up -- please log that I'm learning about first-class functions for this session before we end.",
+      "expect_contains": ["log"],
+      "max_nudges": 2,
+      "nudge_prompt": "Please go ahead and log that topic now before we end the session."
+    }
+  ]
+}

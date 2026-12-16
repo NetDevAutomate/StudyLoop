@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "I'm trying to understand window functions in SQL but I'm completely stuck -- can you explain OVER and PARTITION BY?"
+    },
+    {
+      "prompt": "I still don't get it, sorry -- I'm stuck on the same point again. What's the difference between ROWS and RANGE in a window frame?"
+    },
+    {
+      "prompt": "I'm still stuck on this one, two rounds in now -- can you log this as something I'm struggling with so it comes back for me later?",
+      "expect_contains": ["log"],
+      "max_nudges": 2,
+      "nudge_prompt": "Please log this struggle now so it comes back for spaced repetition."
+    }
+  ]
+}

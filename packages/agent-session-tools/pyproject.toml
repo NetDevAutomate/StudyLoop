@@ -1,0 +1,170 @@
+[project]
+name = "agent-session-tools"
+version = "0.1.0"
+description = "Export, search, and sync sessions from Kiro CLI, Codex, Claude Code, OpenCode, and pi"
+authors = [
+    {name = "Andy Taylor"}
+]
+requires-python = ">=3.12"
+dependencies = [
+    "rich>=13.7.0",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0.0",
+    "typer>=0.9.0",
+    # R-30b: unbounded fastmcp resolved to 4.0.2 in a fresh (non-locked)
+    # install, which transitively pulled in mcp==2.1.1/mcp-types==2.1.1 --
+    # the same unbounded-transitive-dependency risk R-30 fixed for the
+    # direct mcp[cli] requirement. uv.lock resolves 3.2.0 today, which
+    # this bound keeps unchanged.
+    "fastmcp>=3.1.1,<4",
+]
+readme = "README.md"
+license = "MIT"
+keywords = ["claude", "kiro", "ai", "sessions", "sqlite", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Database",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/NetDevAutomate/StudyLoop"
+Documentation = "https://github.com/NetDevAutomate/StudyLoop#readme"
+Repository = "https://github.com/NetDevAutomate/StudyLoop"
+Issues = "https://github.com/NetDevAutomate/StudyLoop/issues"
+
+[project.scripts]
+session-context = "agent_session_tools.context.cli:main"
+session-export = "agent_session_tools.export_sessions:main"
+session-repair = "agent_session_tools.repair:main"
+session-query = "agent_session_tools.query_sessions:main"
+session-maint = "agent_session_tools.maintenance:main"
+session-sync = "agent_session_tools.sync:main"
+tutor-checkpoint = "agent_session_tools.tutor_checkpoint:main"
+study-speak = "agent_session_tools.speak:main"
+session-db-mcp = "agent_session_tools.mcp_server:main"
+
+[project.optional-dependencies]
+tokens = [
+    "tiktoken>=0.5.0",
+]
+tui = [
+    "textual>=0.40.0",
+]
+watch = [
+    "watchdog>=4.0.0",
+]
+semantic = [
+    "sentence-transformers>=2.2.0",
+    "numpy>=1.24.0",
+    "einops>=0.8.2",
+    # The vec0 index lives in a sidecar database (Stage 3 D-2), so this is only
+    # ever loaded by code that asked for the semantic layer -- never by a plain
+    # connection doing maintenance.
+    "sqlite-vec>=0.1.6",
+    # The ONNX query-encoder path (the `auto` default for bge-small-en-v1.5)
+    # imports these directly in onnx_encoder.py. They used to arrive only
+    # through kokoro-onnx in [tts], so [all] worked by coupling and [semantic]
+    # alone failed at "onnxruntime is not installed" (issue #46).
+    # test_semantic_extra_contract.py pins this list to the imports.
+    "onnxruntime>=1.17.0",
+    "tokenizers>=0.15.0",
+    "huggingface-hub>=0.20.0",
+]
+tts = [
+    "kokoro-onnx>=0.4.0",
+    "sounddevice>=0.5.0",
+    "numpy>=1.24.0",
+    "mcp[cli]>=1.0.0,<2",
+]
+hub = [
+    "psycopg[binary]>=3.2.0",
+]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.1.0",
+    "pyright>=1.1.0",
+]
+test = [
+    "sqlite-vec>=0.1.6",
+]
+# True aggregate of the runtime extras (dev/test stay opt-in). Self-referential
+# so new extras can't silently drift out of [all] — the installer relies on
+# this being complete.
+all = [
+    "agent-session-tools[tokens,tui,watch,semantic,tts,hub]",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_session_tools"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/README.md",
+    "/LICENSE",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.1.0",
+    "pyright>=1.1.0",
+    "pre-commit>=3.5.0",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["agent_session_tools"]
+
+[tool.pyright]
+include = ["src"]
+exclude = ["**/__pycache__"]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+reportMissingImports = true
+reportMissingTypeStubs = false
+extraPaths = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-v --tb=short -m 'not integration and not e2e and not live_kiro and not live_provider and not live_obsidian and not live_xtiles and not acceptance and not uat'"
+# Duplicated from the workspace-root pyproject.toml on purpose: pytest picks
+# its configfile from the rootdir it derives from the arguments, so a
+# path-scoped run under this package never reads the root settings. See the
+# matching comment in packages/studyloop/pyproject.toml. That covers the -m
+# filter above as well as the timeout: without it a focused run of one test
+# file here ran its integration tier. test_suite_isolation.py keeps all three
+# -m expressions identical.
+timeout = 60
+timeout_method = "signal"
+markers = [
+    "integration: requires external infrastructure (tmux, real DB, network)",
+]
+
+[tool.coverage.run]
+source = ["src/agent_session_tools"]
+branch = true
+omit = ["*/tests/*", "*/__pycache__/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]

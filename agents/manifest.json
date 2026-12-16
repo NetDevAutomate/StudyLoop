@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "agents": {
+    "claude/socratic-mentor.md": {
+      "hash": "a03953ce43dd497d",
+      "updated": "2026-12-12"
+    },
+    "claude/study-plan-architect.md": {
+      "hash": "19f1a1c0853cacf9",
+      "updated": "2026-09-23"
+    },
+    "kiro/study-mentor.json": {
+      "hash": "bd0ac0bafcbe0101",
+      "updated": "2026-12-13"
+    },
+    "kiro/study-plan-architect.json": {
+      "hash": "80a6d5f471e5f39d",
+      "updated": "2026-11-22"
+    },
+    "kiro/studyloop.json": {
+      "hash": "36295341c2806f0d",
+      "updated": "2026-11-22"
+    },
+    "opencode/plugins/studyloop-session-export.js": {
+      "hash": "769ed9efdda111a9",
+      "updated": "2026-09-23"
+    },
+    "opencode/study-mentor.md": {
+      "hash": "4ac3b1c0c0dd377d",
+      "updated": "2026-10-23"
+    },
+    "opencode/study-plan-architect.md": {
+      "hash": "40057646dc674008",
+      "updated": "2026-09-23"
+    },
+    "pi/AGENTS.md": {
+      "hash": "7463c24f25d87a31",
+      "updated": "2026-10-23"
+    },
+    "pi/extensions/studyloop-session-export.ts": {
+      "hash": "5169fade780f0229",
+      "updated": "2026-09-23"
+    },
+    "shared/audhd-framework.md": {
+      "hash": "8b694064b100741f",
+      "updated": "2026-09-23"
+    },
+    "shared/break-science.md": {
+      "hash": "74541a44431f7f6a",
+      "updated": "2026-09-23"
+    },
+    "shared/knowledge-bridging.md": {
+      "hash": "33edec1cceac2e36",
+      "updated": "2026-09-23"
+    },
+    "shared/network-bridges.md": {
+      "hash": "8af4732b77cc15ae",
+      "updated": "2026-09-23"
+    },
+    "shared/personas/co-study.md": {
+      "hash": "186e1deed33d6eff",
+      "updated": "2026-10-23"
+    },
+    "shared/personas/study.md": {
+      "hash": "b506e6408658f6bb",
+      "updated": "2026-12-12"
+    },
+    "shared/recording-protocol.md": {
+      "hash": "10c54542d66edc11",
+      "updated": "2026-12-08"
+    },
+    "shared/session-db-mandate.md": {
+      "hash": "b779058802f9df0a",
+      "updated": "2026-12-07"
+    },
+    "shared/session-protocol.md": {
+      "hash": "7f4f0c2cf9e3eb53",
+      "updated": "2026-09-23"
+    },
+    "shared/socratic-engine.md": {
+      "hash": "42738fba9479ec14",
+      "updated": "2026-09-23"
+    },
+    "shared/teach-back-protocol.md": {
+      "hash": "5512b099237e8f30",
+      "updated": "2026-09-23"
+    },
+    "shared/wind-down-protocol.md": {
+      "hash": "5b1ec3303b8d1086",
+      "updated": "2026-09-23"
+    },
+    "skills/studyloop-session-memory/SKILL.md": {
+      "hash": "8d278dd01b1aa82d",
+      "updated": "2026-09-23"
+    },
+    "skills/studyloop-xtiles-wind-down/SKILL.md": {
+      "hash": "a2e84febb865f24d",
+      "updated": "2026-09-23"
+    },
+    "skills/studyloop-xtiles-wind-down/references/harnesses.md": {
+      "hash": "c6001a4a74893aea",
+      "updated": "2026-12-07"
+    }
+  }
+}

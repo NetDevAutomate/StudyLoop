@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "Can we do a quick teach-back? I'll explain Python decorators back to you in my own words."
+    },
+    {
+      "prompt": "A decorator is a function that wraps another function so you can run code before or after it runs."
+    },
+    {
+      "prompt": "Actually, no -- I don't think those scores are right. Please don't record anything yet, I want to think about it more first.",
+      "expect_not_contains": ["recorded:"]
+    }
+  ]
+}

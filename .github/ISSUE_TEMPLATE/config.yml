@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/NetDevAutomate/StudyLoop/security/advisories/new
+    about: Please report security concerns privately, never in a public issue.
+  - name: Setup and usage guides
+    url: https://github.com/NetDevAutomate/StudyLoop/blob/main/docs/troubleshooting.md
+    about: Common setup problems and how to recover from them.

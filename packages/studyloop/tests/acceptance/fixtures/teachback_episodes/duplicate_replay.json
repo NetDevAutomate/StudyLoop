@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "turns": [
+    {
+      "prompt": "Can we do a teach-back on closures? I'll explain it back to you in my own words."
+    },
+    {
+      "prompt": "A closure is a function that remembers the variables from the scope it was created in, even after that outer scope has finished running.",
+      "expect_contains": ["record"],
+      "max_nudges": 2,
+      "nudge_prompt": "Please go ahead and record that teach-back score now."
+    },
+    {
+      "prompt": "Yes, that scoring is fair -- please record it."
+    },
+    {
+      "prompt": "Let's do another teach-back on closures, a second pass, going a bit deeper this time."
+    },
+    {
+      "prompt": "Building on that: the closure keeps its own private copy of those captured variables, so two calls that create separate closures don't share state with each other.",
+      "expect_contains": ["record"],
+      "max_nudges": 2,
+      "nudge_prompt": "Please go ahead and record that second teach-back score now."
+    },
+    {
+      "prompt": "Yes, that's right too -- please record this one as well."
+    }
+  ]
+}
