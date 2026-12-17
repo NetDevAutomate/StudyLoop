@@ -22,6 +22,16 @@ for, and what it honestly cannot do yet.
 
 <p align="center"><em>A real StudyLoop session with live Kiro responses; the topic and learner reply were supplied when recording.</em></p>
 
+## Project status
+
+Development is ad hoc for the foreseeable future, for personal reasons. Expect
+updates to arrive irregularly, and replies to issues and pull requests to take a
+while. The project is not abandoned.
+
+Work is in progress to improve session monitoring: how study and coding sessions
+are captured, searched and synced between machines. It will be integrated into
+StudyLoop once it is finished.
+
 ## What studying with it feels like
 
 - **Study Session** gives you a live mentor that asks short Socratic questions,

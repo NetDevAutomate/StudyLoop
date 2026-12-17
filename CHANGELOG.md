@@ -248,6 +248,8 @@ experience may change before `1.0.0`.
 
 ### Changed
 
+- **Project status:** the README now says that development is ad hoc for the foreseeable
+  future and that improved session monitoring is in progress, to be integrated when finished.
 - The legacy-sync refusal (`Legacy SQL sync cannot transfer scoped or source-grounded memory`)
   no longer says the structured path is "not yet exposed" in this build. It names the path that
   carries protected context -- the structured replication protocol, selected when `memory.sync`
